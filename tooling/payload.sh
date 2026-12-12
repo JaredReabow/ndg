@@ -29,17 +29,24 @@ if [ "${NDG_RT:-0}" != 1 ] && [ "${NDG_SWITCHED:-0}" != 1 ] && [ -f "$HERE/ndg-s
   fi
 fi
 ts(){ date +%H:%M:%S 2>/dev/null || cut -d. -f1 /proc/uptime; }
-# ---- EARLY single-instance guard for a FRESH plug (before any expensive bring-up). On slower head units (e.g. fw 240710,
-# issue #3) SINON fires payload.sh many times in quick succession; copying the build to RAM takes a few seconds, so the
-# PID lock far below (it only guards the slow recon/Wi-Fi sections) is reached too late and 10+ runners/CAN decoders/hub
-# binds pile up. This atomic mkdir lock stops that at the very top. It engages ONLY on a brand-new plug: the same session
-# re-entering payload.sh (RAM stage NDG_RT=1 keeps the SAME pid across exec; build switch NDG_SWITCHED=1; recon sub-run
-# NDG_RECON_ONLY=1) is NOT a new plug and passes straight through. A dead/stale holder is stolen so a reboot can't wedge it.
+# ---- EARLY single-instance guard for a FRESH plug (before any expensive bring-up). On the reporter's car the launcher
+# (usb2root; issue #3) fires payload.sh many times in quick succession; copying the build to RAM takes a few seconds, so
+# the PID lock far below (it only guards the slow recon/Wi-Fi sections) is reached too late and 10+ runners/CAN decoders/
+# hub binds pile up. This atomic mkdir lock stops that at the very top. It engages ONLY on a brand-new plug: the same
+# session re-entering payload.sh (RAM stage NDG_RT=1 keeps the SAME pid across exec; build switch NDG_SWITCHED=1; recon
+# sub-run NDG_RECON_ONLY=1) is NOT a new plug and passes straight through. A dead/stale holder is stolen so a reboot can't
+# wedge it. mkdir is atomic, but writing the holder pid is a SEPARATE step: a duplicate that catches the lock dir during
+# that window reads an EMPTY pid. It must WAIT for the winner to finish setup, never read the empty window as "stale" and
+# steal -- that race (empty pid -> rm -rf -> both proceed) let two full bring-ups through (reproduced 40/40 under load).
 if [ "${NDG_RT:-0}" != 1 ] && [ "${NDG_SWITCHED:-0}" != 1 ] && [ "${NDG_RECON_ONLY:-0}" != 1 ]; then
-  NDG_PLUGLOCK=/tmp/.ndg_plug.lock
+  NDG_PLUGLOCK=/tmp/.ndg_plug.lock; _w=0
   while ! mkdir "$NDG_PLUGLOCK" 2>/dev/null; do
     _hp=$(cat "$NDG_PLUGLOCK/pid" 2>/dev/null)
-    if [ -n "$_hp" ] && [ "$_hp" != "$$" ] && [ -d "/proc/$_hp" ] && tr '\0' ' ' <"/proc/$_hp/cmdline" 2>/dev/null | grep -q payload.sh; then
+    if [ -z "$_hp" ]; then   # dir exists, pid not written yet: winner is mid-setup. Wait and retry; do NOT steal.
+      _w=$((_w+1)); [ "$_w" -ge 50 ] && { rm -rf "$NDG_PLUGLOCK" 2>/dev/null; _w=0; }   # ~5s w/ no pid = winner died; steal
+      sleep 0.1 2>/dev/null || sleep 1; continue
+    fi
+    if [ "$_hp" != "$$" ] && [ -d "/proc/$_hp" ] && tr '\0' ' ' <"/proc/$_hp/cmdline" 2>/dev/null | grep -q payload.sh; then
       exit 0   # another fresh plug is already bringing the session up; this duplicate trigger does nothing
     fi
     rm -rf "$NDG_PLUGLOCK" 2>/dev/null   # stale (holder gone / not a payload.sh): steal it and retry
