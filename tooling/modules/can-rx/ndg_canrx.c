@@ -645,6 +645,8 @@ static long rec_t0, rec_bytes, rec_frames, rec_partbytes, rec_busfr[NBUS]; stati
 static long rec_max = 50L*1024*1024;   /* rotate size (env NDG_RECMAX for tests) */
 static long rr_t, rr_b; static double rec_bps = -1;   /* measured write rate (bytes/s, ~60 s window) */
 static long rec_free_mb = -1, rec_free_t = -100000, rec_lograte_t;
+static long rec_min_mb = 64;   /* auto-pause recording when the stick has less than this free (env NDG_RECMIN_MB); it can never fill the stick and crowd out the session log/outputs */
+static int  rec_lowpause = 0;  /* 1 = recording auto-paused because the stick is low on space (distinct from the hub pause) */
 static int rec_path_ok(const char *p){
   return (!strncmp(p,"/media/",7) || !strncmp(p,"/mnt/",5) || !strncmp(p,"/run/media/",11)) && !strstr(p,"..") && strlen(p) < 380; }
 static void rec_close(const char *why){ if (rec){ fprintf(rec,"# ndg_canrx rec %s frames=%ld bytes=%ld t_ms=%ld\n",why,rec_frames,rec_bytes,now_ms()-rec_t0); fclose(rec); rec=NULL; } }
@@ -676,6 +678,18 @@ static void rec_tick(void){
     if (!pz && rec_paused){ rec_paused=0; recerr[0]=0; rec_open_part("RESUMED (hub)"); return; }
     if (rec){ fflush(rec); if (ferror(rec)){ snprintf(recerr,sizeof recerr,"write error (stick removed?)"); fclose(rec); rec=NULL; } }
     rec_free(); rec_rate();
+    /* low-space auto-pause: stop writing before the stick fills so the session log/outputs always have room.
+       Resumes on its own once there is headroom again (e.g. after rotation files are pulled). Independent of the hub pause. */
+    if (!rec_paused && rec_free_mb >= 0){
+      if (!rec_lowpause && rec_free_mb < rec_min_mb){
+        rec_close("AUTO-PAUSED: stick low on space"); rec_lowpause=1;
+        snprintf(recerr,sizeof recerr,"paused: %ld MB free < %ld MB",rec_free_mb,rec_min_mb);
+        fprintf(stderr,"ndg_canrx rec: AUTO-PAUSED, stick free %ld MB < %ld MB\n",rec_free_mb,rec_min_mb);
+      } else if (rec_lowpause && rec_free_mb >= rec_min_mb*2){   /* hysteresis: need 2x the floor free before resuming */
+        rec_lowpause=0; recerr[0]=0; rec_open_part("RESUMED (space recovered)");
+        fprintf(stderr,"ndg_canrx rec: RESUMED, stick free %ld MB\n",rec_free_mb);
+      }
+    }
     return; }
   rec_close("stop (new path)"); recerr[0]=0; rec_active=0;
   if (!rec_path_ok(want)){ snprintf(recpath,sizeof recpath,"%s",want); snprintf(recerr,sizeof recerr,"refused: path not on USB (/media or /mnt)"); return; }
@@ -1003,6 +1017,7 @@ int main(int argc, char **argv){
   if (getenv("NDG_CARCONF")) p_carconf=getenv("NDG_CARCONF");
   if (getenv("NDG_CANRECPAUSE")) p_recpause=getenv("NDG_CANRECPAUSE");
   if (getenv("NDG_RECMAX")) rec_max=atol(getenv("NDG_RECMAX"));
+  if (getenv("NDG_RECMIN_MB")) rec_min_mb=atol(getenv("NDG_RECMIN_MB"));
   if (getenv("NDG_CHGJSON")) p_chg=getenv("NDG_CHGJSON");
   if (getenv("NDG_FAST")) p_fast=getenv("NDG_FAST");
   if (argc == 2 && !strcmp(argv[1],"--dump-db")) { dump_db(); return 0; }

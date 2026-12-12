@@ -52,7 +52,16 @@ fi
 if [ "${NDG_RT:-0}" = 1 ]; then   # second stage (from RAM): same session, same folder, nothing re-created
   TS=$NDG_TS; SUBRUN=0; W=/tmp/.ndg; OUT="$HERE/logs/$TS"; L="$OUT/session.log"; SYNCPID=${NDG_SYNCPID:-}
 else
-TS=$(date +%Y%m%d-%H%M%S 2>/dev/null); case "$TS" in 19700101*|"") TS="up$(cut -d. -f1 /proc/uptime 2>/dev/null)s";; esac
+# The head unit's clock syncs a second or two after power-on, and we start very early (~5 s uptime), so we often race it
+# and get a 1970 date -> an "up<N>s" folder name. It is not slow or broken, just later than us. Wait briefly (bounded) for
+# a real time before naming the session, so almost every plug gets a proper timestamp. Only in the first ~20 s of boot (a
+# later plug already has a clock) and capped at ~6 s; never blocks if the clock genuinely never comes.
+TS=$(date +%Y%m%d-%H%M%S 2>/dev/null)
+case "$TS" in 19700101*|"")
+  _cw=0; while [ "$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 99)" -lt 20 ] && [ "$_cw" -lt 12 ]; do sleep 0.5; _cw=$((_cw+1))
+    TS=$(date +%Y%m%d-%H%M%S 2>/dev/null); case "$TS" in 19700101*|"") ;; *) break;; esac; done
+  case "$TS" in 19700101*|"") TS="up$(cut -d. -f1 /proc/uptime 2>/dev/null)s";; esac;;
+esac
 SUBRUN=0      # 1 = a module re-runs this script for its own section only (no hub, no decoder, no Android Auto)
 # >>> mod:recon
 # RECON-ONLY (Tools > Debug > "Full recon"): run only the recon sections into their own logs/<ts>_recon folder.
@@ -328,14 +337,15 @@ cp "$BIN/ndg_canrx" "$W/ndg_canrx" 2>/dev/null && chmod 0755 "$W/ndg_canrx"   # 
 rm -f /tmp/.ndg_canrec.pause
 # can1 sources are permanent. Read by ndg_canrx + runner.
 printf 'CLIM_SRC=can1\nSPD_SRC=can1\nDTE_SRC=can0\nODO_SRC=can0\nSOC_SRC=can0\nKW_SRC=can0\n' > /tmp/.ndg_src.conf
-# CAN recording = a developer tool: only with DEBUG_TOOLS=1 AND CAN_RECORD=1; into recordings/can/<ts>/
-CANREC=$(setv CAN_RECORD); case "$CANREC" in 0|1) ;; *) CANREC=0;; esac; dbg || CANREC=0
+# CAN recording = a standard tool, ON by default (CAN_RECORD=1): receive-only, into recordings/can/<ts>/. The recorder
+# auto-pauses if the stick runs low on space (NDG_RECMIN_MB) so it can never crowd out the session log/outputs.
+CANREC=$(setv CAN_RECORD); case "$CANREC" in 0|1) ;; *) CANREC=1;; esac
 CANRECF="$HERE/recordings/can/$TS/can_all.log"
 if [ "$CANREC" = 1 ]; then mkdir -p "${CANRECF%/*}"; printf '%s\n' "$CANRECF" > /tmp/.ndg_canrec.tmp && mv -f /tmp/.ndg_canrec.tmp /tmp/.ndg_canrec
 else rm -f /tmp/.ndg_canrec; fi
 if [ -x "$W/ndg_canrx" ]; then
   "$W/ndg_canrx" /tmp/.ndg_can.json - 0 >>"$OUT/canrx.log" 2>&1 </dev/null &
-  echo "CAN decoder (receive-only) pid=$! (all canN -> /tmp/.ndg_can.json); recording $([ "$CANREC" = 1 ] && echo "ON -> $CANRECF" || echo "off (needs Developer tools + CAN_RECORD=1)")" >>"$L"
+  echo "CAN decoder (receive-only) pid=$! (all canN -> /tmp/.ndg_can.json); recording $([ "$CANREC" = 1 ] && echo "ON -> $CANRECF" || echo "off (CAN_RECORD=0)")" >>"$L"
   if [ "$CANREC" = 1 ]; then _fk=$(df -Pk "$HERE" 2>/dev/null | tail -n 1 | sed 's/  */ /g' | cut -d' ' -f4)
     # estimate from the parked capture: 1.20 MB in 90 s = 13.0 KB/s ~ 48 MB/h (98 % of it is can1)
     echo "  recording: expect ~48 MB/h; stick free ${_fk:-?} KB -> ~$(( ${_fk:-0} / 1024 / 48 )) h; ndg_canrx logs the measured rate to canrx.log every 10 min" >>"$L"; fi
