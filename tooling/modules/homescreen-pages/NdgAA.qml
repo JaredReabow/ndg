@@ -14,6 +14,7 @@ Item {
     property var set: ({ AA_WIRELESS_AUTO: 0, AA_DPI: 240 })
     property string aaStatus: ""
     property string pending: ""
+    property string ssid: "InsterAA"      // hotspot name; follows the car (payload.sh -> /tmp/.ndg_aa_ssid)
     function km(m) { return m < 0 ? "--" : (m > 900 ? (m / 1000).toFixed(1) + " km" : m + " m") }
     function strip(s) { return String(s).replace(/^\S+ /, "") }           // drop the leading HH:MM:SS
     // ---- phone session (wired / wireless), written by the session watcher; stale after 60 s -> old logic ----
@@ -33,7 +34,7 @@ Item {
     property string wlSub: sessKind === "wired" ? "Android Auto is running over the USB cable"
                          : noWifi ? "This head unit has no Wi-Fi chip (PCB " + (hub.sup.pcb || "?") + "): no wireless; the settings below work over the cable"
                          : (sessKind === "wireless" || (!sessFresh && phoneOn) ? "Android Auto is running over the car's hotspot"
-                         : (wlRunning ? (apUp ? "Hotspot InsterAA is on: open Android Auto on the phone" : "Setting up the hotspot and the Android Auto receiver")
+                         : (wlRunning ? (apUp ? "Hotspot " + pg.ssid + " is on: open Android Auto on the phone" : "Setting up the hotspot and the Android Auto receiver")
                          : (aaFail ? "Tap i for the step that stopped it, then Start again"
                          : (pg.set.AA_WIRELESS_AUTO === 1 ? "Starts by itself at the next plug-in" : "Parked, phone paired over Bluetooth: tap Start now"))))
     function readFile(path, cb) {
@@ -49,6 +50,7 @@ Item {
             if (s.AA_DPI !== undefined) pg.set = s
         })
         readFile("/tmp/.ndg_aa_status", function(t) { pg.aaStatus = t.replace(/\s+$/, "") })
+        readFile("/tmp/.ndg_aa_ssid", function(t) { var s = String(t).replace(/\s+/g, ""); if (s !== "") pg.ssid = s })
         readFile("/tmp/.ndg_aa_session", function(t) {
             var p = String(t).trim().split(/\s+/)
             pg.sess = (p.length >= 3 && /^(wired|wireless|none)$/.test(p[0])) ? { kind: p[0], since: Number(p[1]) || 0, upd: Number(p[2]) || 0 } : { kind: "", since: 0, upd: 0 }
@@ -82,9 +84,9 @@ Item {
     Column { id: cards; x: 0; y: 52; spacing: 12
     // ---------------- wireless ----------------
     NdgCard {
-        width: pg.cw; height: pg.r1h; title: pg.noWifi ? "Android Auto" : "Wireless Android Auto"; note: pg.noWifi ? "no Wi-Fi on this head unit" : "hotspot InsterAA · 5 GHz"
+        width: pg.cw; height: pg.r1h; title: pg.noWifi ? "Android Auto" : "Wireless Android Auto"; note: pg.noWifi ? "no Wi-Fi on this head unit" : "hotspot " + pg.ssid + " · 5 GHz"
         accent: pg.phoneOn || pg.sessKind === "wired" || pg.sessKind === "wireless"
-        help: "Uses the car's own Android Auto receiver over a 5 GHz hotspot (InsterAA). Parked, phone paired over Bluetooth: tap Start now, then open Android Auto on the phone. While the hotspot is on, the car's own Wi-Fi client is off. Stop (or a reboot) = normal Wi-Fi again; pulling the stick does not stop it. A phone on the USB cable shows here as Connected (USB)."
+        help: "Uses the car's own Android Auto receiver over a 5 GHz hotspot (" + pg.ssid + "). Parked, phone paired over Bluetooth: tap Start now, then open Android Auto on the phone. While the hotspot is on, the car's own Wi-Fi client is off. Stop (or a reboot) = normal Wi-Fi again; pulling the stick does not stop it. A phone on the USB cable shows here as Connected (USB)."
         Row { x: 0; y: 0; spacing: 8; width: parent.width
             Text { id: wlT; color: pg.wlColor; font.family: "HKMC_FONT_B"; font.pixelSize: 28; text: pg.wlTitle; width: Math.min(implicitWidth, parent.width - 40); elide: Text.ElideRight }
             NdgProv { anchors.verticalCenter: wlT.verticalCenter; glyph: "i"; visible: pg.aaStatus !== ""; info: "Last step of the wireless start: " + pg.aaStatus } }

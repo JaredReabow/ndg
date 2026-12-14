@@ -281,7 +281,7 @@ _pvv=$(printf '%s' "$_ahs" | sed -n 's/.* -pvv:\(0x[0-9A-Fa-f]*\).*/\1/p' | tr '
 _gui=$(printf '%s' "$_ahs" | sed -n 's/.* -gui:\([0-9]\).*/\1/p')
 # vehicle codes (hidden-widgets/MODEL-SEGMENTATION.md, the launcher table of fw 260820/260128)
 case "$_pvv" in 0x55) _pc=AX;; 0x26) _pc=NE;; 0x37) _pc=CE;; 0x1d) _pc=CV;; 0x0d) _pc=OS;; 0x24) _pc=OSPE;; 0x09) _pc=AEPE;;
-  0x1c) _pc=SG2;; 0x56) _pc=SG2MY25;; 0x40) _pc=SK3;; 0x30) _pc=DE;; *) _pc="";; esac
+  0x1c) _pc=SG2;; 0x56) _pc=SG2MY25;; 0x40) _pc=SK3;; 0x30) _pc=DE;; 0x0a) _pc=CD;; *) _pc="";; esac
 [ -z "$_ct" ] && [ -n "$_pc" ] && { _ct=$_pc; _ctsrc="AppHomeScreen -pvv:$_pvv"; }
 [ -z "$_ct" ] && { _ct=$(sed -n 's/^CARTYPE=\([A-Za-z0-9]*\)$/\1/p' /tmp/.ndg_car.conf 2>/dev/null | head -n 1); _ctsrc="earlier plug this boot"; }
 [ -z "$_gui" ] && _gui=$(sed -n 's/^GUI=\([0-9]\)$/\1/p' /tmp/.ndg_car.conf 2>/dev/null | head -n 1)
@@ -382,6 +382,11 @@ fi
 _pf="$HERE/.ndg_aa_psk"; _psk=$(tr -cd 'A-Za-z0-9' 2>/dev/null < "$_pf" | head -c 32)
 if [ ${#_psk} -lt 12 ]; then _psk=$(tr -dc 'A-Za-z0-9' < /dev/urandom 2>/dev/null | head -c 16); [ ${#_psk} -ge 12 ] && printf '%s\n' "$_psk" > "$_pf"; fi
 [ ${#_psk} -ge 12 ] && export PJ_PSK="$_psk"
+# Hotspot name follows the car: InsterAA, CeedAA, ... (the detected name from _support.sh, letters/digits only).
+# The phone gets the SSID over Bluetooth at every connection, so it is never typed; the Android Auto page reads it too.
+_ssid=$(sed -n 's/.*"name":"\([^"]*\)".*/\1/p' /tmp/.ndg_support.json 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9')
+case "$_ssid" in ''|cartype*) _ssid=Gen5w;; esac
+export PJ_SSID="${_ssid}AA"; printf '%s' "$PJ_SSID" > /tmp/.ndg_aa_ssid 2>/dev/null
 # session watcher (wired / wireless / none -> /tmp/.ndg_aa_session) for the Android Auto page and re-arming
 [ -f "$CODE/modules/android-auto/_aa_session_watch.sh" ] && { ( sh "$CODE/modules/android-auto/_aa_session_watch.sh" "$HERE" ) </dev/null >/dev/null 2>&1 & }
 # wireless Android Auto at plug (AA_WIRELESS_AUTO=1). 77 waits for AppProjection itself and keeps ONE instance.

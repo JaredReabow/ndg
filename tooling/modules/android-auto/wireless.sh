@@ -203,6 +203,7 @@ fi
 
 # ================================================================ FULL MODE
 sec "S4 5 GHz AP: $PJ_SSID ch$CH ($FREQ MHz) $IP (wpa_supplicant mode=2, from 75)"
+printf '%s' "$PJ_SSID" > /tmp/.ndg_aa_ssid 2>/dev/null   # the Android Auto page shows this name
 T 6 connmanctl tether wifi off >>"$L" 2>&1; T 6 connmanctl disable wifi >>"$L" 2>&1
 T 6 systemctl stop supplicantmanager.path supplicantmanager.service >>"$L" 2>&1
 for p in /proc/[0-9]*; do tr '\0' ' ' <"$p/cmdline" 2>/dev/null | grep -q '^wpa_supplicant\|/wpa_supplicant ' && kill -9 "${p#/proc/}" 2>/dev/null; done; sleep 1
