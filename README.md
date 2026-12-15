@@ -213,7 +213,7 @@ home screen's own launch arguments (`-pvv:0x55` = Inster), plus the GUI type (`-
 |---|---|---|---|
 | Inster | AX | NEW GUI | tested |
 | Kona Electric (incl. facelift), Niro EV / 25MY, Soul EV, Ioniq Electric, e-Niro | OS, OSPE, SG2, SG2MY25, SK3, AEPE, DE | NEW GUI | hub, start-up notice and Android Auto expected to work; dashboards, N Sound, the EV model and CAN transmit (same messages as the Inster) untested, opt-in; battery size from the car when readable, no charging curve |
-| Kia Ceed SW (MY20, petrol) | CD (`-pvv:0x0A`) | NEW GUI | **untested** — not tried on a car. Same 260128 head-unit binaries as the Inster (fingerprints match), so the hub, start-up notice and wireless Android Auto are expected to work; but nothing here has been confirmed on a Ceed. Not an EV: the dashboards, N Sound, EV model and all CAN transmit features do not apply and are left out of the Ceed-only build (`cd` / NDG Ceed). |
+| Kia Ceed SW (MY20, petrol) | CD (`-pvv:0x0A`) | NEW GUI | **wireless Android Auto tested: works on the car.** Same 260128 head-unit binaries as the Inster (fingerprints match), so the hub and start-up notice are expected to work, but are not confirmed on a Ceed yet. Not an EV: the dashboards, N Sound, EV model and all CAN transmit features do not apply and are left out of the Ceed-only build (`cd` / NDG Ceed). |
 | Ioniq 5, Ioniq 6, EV6 | NE, CE, CV | ECO 3.0 | the hub is injected into the ECO 3.0 Settings grid (untested: if no tile appears, nothing was changed); dashboards from the vendor's 3D-High decoder, untested; CAN transmit = **theory** (translated frames, two opt-ins) |
 
 What fails safely: anything receive-only (wrong or blank values), the hub tile (no tile), the in-process patches (they
