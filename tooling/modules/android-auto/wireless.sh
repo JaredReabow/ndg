@@ -319,9 +319,16 @@ _tbt=$(sv AA_CLUSTER_TBT); _pc=$(sv AA_PRECOND); _ev=$(sv AA_EV_MODEL)
 _do_tbt=0; if [ "$_tbt" = 1 ] || [ "$_pc" = 1 ] || [ "$_pc" = 2 ]; then _do_tbt=1; fi
 _do_ev=0
 if [ "$_ev" = 1 ]; then
-  _i=0; while [ $_i -lt 8 ] && [ ! -f /tmp/.ndg_car.conf ]; do sleep 1; _i=$((_i+1)); done   # support tier: EV model = EV car
+  # Support tier: EV model = EV car. payload.sh writes ndg_car.conf first and appends EV_MODEL_OK= a moment later
+  # (core/_support.sh), and on a cold boot that lands just as we get here (~55 s): waiting for the FILE read it
+  # without the line -> sensor 23 skipped -> no Maps battery % for the drive (J: 20261216-072502, -110908).
+  # Wait for the LINE itself; AA_EV_DECIDE_WAIT bounds it (the phone cannot join before S8 anyway).
+  AA_EV_DECIDE_WAIT=${AA_EV_DECIDE_WAIT:-30}
+  _i=0; while [ $_i -lt "$AA_EV_DECIDE_WAIT" ] && ! grep -q '^EV_MODEL_OK=[01]$' /tmp/.ndg_car.conf 2>/dev/null; do
+    sleep 1; _i=$((_i+1)); done
   _evok=$(sed -n 's/^EV_MODEL_OK=\([01]\)$/\1/p' /tmp/.ndg_car.conf 2>/dev/null | tail -n 1)
   [ "$_evok" = 1 ] && _do_ev=1
+  mark "S2b EV model decision after ${_i}s: EV_MODEL_OK=${_evok:-missing} -> sensor23=$_do_ev"
 fi
 if [ "$_do_tbt" = 1 ] || [ "$_do_ev" = 1 ]; then
   : > /tmp/.ndg_aa_shim.rc; rm -f /tmp/.ndg_aa_shims_early; SHIMWANT=$((_do_tbt + _do_ev))
