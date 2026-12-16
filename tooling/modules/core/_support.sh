@@ -49,9 +49,11 @@ js(){ printf '%s' "$1" | tr -d '"\\' | tr -d '[:cntrl:]'; }
 T=""; N=""; RUNS=""
 if [ -f "$CONF" ]; then
   # one awk for every module (was ~8 forks per module in a shell loop: ~190 forks, seconds at boot on the car).
-  # Parameters via ENVIRON (busybox awk -v crashes on the car). Output: line 1 = T, line 2 = N, then RUN_ lines.
+  # Parameters via ENVIRON (busybox awk -v crashes on the car). The car's busybox awk is 1.23.2: it reads a NAME
+  # followed by "(" -- even with spaces between, e.g. the concatenation T = T (x ? a : b) -- as a call to function
+  # NAME ("Call to undefined function"; EV model refused on every plug 12-14..12-16). Never put "(" right after a
+  # variable here; no printf either (crashes). Output: line 1 = T, line 2 = N, then RUN_ lines.
   _o=$(CLASS="$CLASS" FWT="$FWT" FW="$FW" FWN="$FWN" SINON="$SINON" LAUNCHER="$LAUNCHER" WIFI="$WIFI" PCB="$PCB" TRY="$TRY" TRY3="$TRY3" HOOKMODS="$HOOKMODS" awk -F'|' '
-    function js(x) { gsub(/["\\]/, "", x); gsub(/[[:cntrl:]]/, "", x); return x }
     BEGIN { cl = ENVIRON["CLASS"]; fwt = ENVIRON["FWT"]; fw = ENVIRON["FW"]; fwn = ENVIRON["FWN"]; hm = ENVIRON["HOOKMODS"]
             fwshort = fw; sub(/.*[.]/, "", fwshort) }
     { m = $1; ti = $2; tn = $3; te = $4; note = $5; for (i = 6; i <= NF; i++) note = note "|" $i
@@ -66,9 +68,11 @@ if [ -f "$CONF" ]; then
         t = "no"; note = "this head unit has no Wi-Fi chip (PCB version " p ": Bluetooth-only); Wi-Fi features cannot run" }
       r = 0; if (t == "ok" || t == "exp") r = 1; else if (t == "try" && ENVIRON["TRY"] == "1") r = 1
       else if (t == "theory" && ENVIRON["TRY"] == "1" && ENVIRON["TRY3"] == "1") r = 1
-      T = T (T == "" ? "" : ",") "\"" m "\":\"" t "\""; N = N (N == "" ? "" : ",") "\"" m "\":\"" js(note) "\""
-      rm = m; gsub(/-/, "_", rm); R = R "RUN_" rm "=" r "\n" }
-    END { print T; print N; printf "%s", R }' "$CONF")
+      gsub(/["\\]/, "", note); gsub(/[[:cntrl:]]/, "", note)
+      if (T != "") { T = T ","; N = N ","; R = R "\n" }
+      T = T "\"" m "\":\"" t "\""; N = N "\"" m "\":\"" note "\""
+      rm = m; gsub(/-/, "_", rm); R = R "RUN_" rm "=" r }
+    END { print T; print N; print R }' "$CONF")
   { IFS= read -r T; IFS= read -r N; while IFS= read -r _l; do RUNS="$RUNS$_l
 "; done; } <<SUPEOF
 $_o
