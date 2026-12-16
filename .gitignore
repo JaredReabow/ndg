@@ -42,3 +42,7 @@ __pycache__/
 *.wav
 *.pcap
 *.log
+
+# --- Rust / Cargo build output (CarPlay iAP2 worker + any other crate); source is tracked, build output is not ---
+target/
+*.rs.bk

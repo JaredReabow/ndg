@@ -29,10 +29,39 @@ if [ "${NDG_RT:-0}" != 1 ] && [ "${NDG_SWITCHED:-0}" != 1 ] && [ -f "$HERE/ndg-s
   fi
 fi
 ts(){ date +%H:%M:%S 2>/dev/null || cut -d. -f1 /proc/uptime; }
+# ---- EARLY single-instance guard for a FRESH plug (before any expensive bring-up). On slower head units (e.g. fw 240710,
+# issue #3) SINON fires payload.sh many times in quick succession; copying the build to RAM takes a few seconds, so the
+# PID lock far below (it only guards the slow recon/Wi-Fi sections) is reached too late and 10+ runners/CAN decoders/hub
+# binds pile up. This atomic mkdir lock stops that at the very top. It engages ONLY on a brand-new plug: the same session
+# re-entering payload.sh (RAM stage NDG_RT=1 keeps the SAME pid across exec; build switch NDG_SWITCHED=1; recon sub-run
+# NDG_RECON_ONLY=1) is NOT a new plug and passes straight through. A dead/stale holder is stolen so a reboot can't wedge it.
+if [ "${NDG_RT:-0}" != 1 ] && [ "${NDG_SWITCHED:-0}" != 1 ] && [ "${NDG_RECON_ONLY:-0}" != 1 ]; then
+  NDG_PLUGLOCK=/tmp/.ndg_plug.lock
+  while ! mkdir "$NDG_PLUGLOCK" 2>/dev/null; do
+    _hp=$(cat "$NDG_PLUGLOCK/pid" 2>/dev/null)
+    if [ -n "$_hp" ] && [ "$_hp" != "$$" ] && [ -d "/proc/$_hp" ] && tr '\0' ' ' <"/proc/$_hp/cmdline" 2>/dev/null | grep -q payload.sh; then
+      exit 0   # another fresh plug is already bringing the session up; this duplicate trigger does nothing
+    fi
+    rm -rf "$NDG_PLUGLOCK" 2>/dev/null   # stale (holder gone / not a payload.sh): steal it and retry
+  done
+  echo $$ > "$NDG_PLUGLOCK/pid"
+  # The RAM stage runs under the SAME pid (exec), so the lock stays valid across the handoff. Release it when this
+  # first-stage process actually exits (it does NOT exit on the exec into RAM); a reboot clears /tmp regardless.
+  trap '[ "$(cat "$NDG_PLUGLOCK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$NDG_PLUGLOCK"' EXIT
+fi
 if [ "${NDG_RT:-0}" = 1 ]; then   # second stage (from RAM): same session, same folder, nothing re-created
   TS=$NDG_TS; SUBRUN=0; W=/tmp/.ndg; OUT="$HERE/logs/$TS"; L="$OUT/session.log"; SYNCPID=${NDG_SYNCPID:-}
 else
-TS=$(date +%Y%m%d-%H%M%S 2>/dev/null); case "$TS" in 19700101*|"") TS="up$(cut -d. -f1 /proc/uptime 2>/dev/null)s";; esac
+# The head unit's clock syncs a second or two after power-on, and we start very early (~5 s uptime), so we often race it
+# and get a 1970 date -> an "up<N>s" folder name. It is not slow or broken, just later than us. Wait briefly (bounded) for
+# a real time before naming the session, so almost every plug gets a proper timestamp. Only in the first ~20 s of boot (a
+# later plug already has a clock) and capped at ~6 s; never blocks if the clock genuinely never comes.
+TS=$(date +%Y%m%d-%H%M%S 2>/dev/null)
+case "$TS" in 19700101*|"")
+  _cw=0; while [ "$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 99)" -lt 20 ] && [ "$_cw" -lt 12 ]; do sleep 0.5; _cw=$((_cw+1))
+    TS=$(date +%Y%m%d-%H%M%S 2>/dev/null); case "$TS" in 19700101*|"") ;; *) break;; esac; done
+  case "$TS" in 19700101*|"") TS="up$(cut -d. -f1 /proc/uptime 2>/dev/null)s";; esac;;
+esac
 SUBRUN=0      # 1 = a module re-runs this script for its own section only (no hub, no decoder, no Android Auto)
 # >>> mod:recon
 # RECON-ONLY (Tools > Debug > "Full recon"): run only the recon sections into their own logs/<ts>_recon folder.
@@ -56,7 +85,7 @@ fi
 stamp(){ echo "@ $(cut -d' ' -f1 /proc/uptime 2>/dev/null) $*" >>"$L"; }
 if [ "${NDG_RT:-0}" = 1 ]; then stamp "payload continues from RAM ($CODE)"
 else
-stamp "payload start (SINON exec)"
+stamp "payload start (launcher: ${NDG_LAUNCHER:-sinon?})"   # SCOURGE/usb2root set NDG_LAUNCHER; SINON does not (full detection later, line ~332)
 ( while :; do sleep 5; sync 2>/dev/null; done ) & SYNCPID=$!   # flush USB every 5s so a pulled stick loses <=5s of output
 # a new plug: the stick is back (logging on again); where modules find the stick and how to tell it is still there
 rm -f /tmp/.ndg_nousb; echo "$HERE" > /tmp/.ndg_stick_dir; echo "$STICK_MNT" > /tmp/.ndg_stick_mnt
@@ -325,14 +354,15 @@ cp "$BIN/ndg_canrx" "$W/ndg_canrx" 2>/dev/null && chmod 0755 "$W/ndg_canrx"   # 
 rm -f /tmp/.ndg_canrec.pause
 # can1 sources are permanent. Read by ndg_canrx + runner.
 printf 'CLIM_SRC=can1\nSPD_SRC=can1\nDTE_SRC=can0\nODO_SRC=can0\nSOC_SRC=can0\nKW_SRC=can0\n' > /tmp/.ndg_src.conf
-# CAN recording = a developer tool: only with DEBUG_TOOLS=1 AND CAN_RECORD=1; into recordings/can/<ts>/
-CANREC=$(setv CAN_RECORD); case "$CANREC" in 0|1) ;; *) CANREC=0;; esac; dbg || CANREC=0
+# CAN recording = a standard tool, ON by default (CAN_RECORD=1): receive-only, into recordings/can/<ts>/. The recorder
+# auto-pauses if the stick runs low on space (NDG_RECMIN_MB) so it can never crowd out the session log/outputs.
+CANREC=$(setv CAN_RECORD); case "$CANREC" in 0|1) ;; *) CANREC=1;; esac
 CANRECF="$HERE/recordings/can/$TS/can_all.log"
 if [ "$CANREC" = 1 ]; then mkdir -p "${CANRECF%/*}"; printf '%s\n' "$CANRECF" > /tmp/.ndg_canrec.tmp && mv -f /tmp/.ndg_canrec.tmp /tmp/.ndg_canrec
 else rm -f /tmp/.ndg_canrec; fi
 if [ -x "$W/ndg_canrx" ]; then
   "$W/ndg_canrx" /tmp/.ndg_can.json - 0 >>"$OUT/canrx.log" 2>&1 </dev/null &
-  echo "CAN decoder (receive-only) pid=$! (all canN -> /tmp/.ndg_can.json); recording $([ "$CANREC" = 1 ] && echo "ON -> $CANRECF" || echo "off (needs Developer tools + CAN_RECORD=1)")" >>"$L"
+  echo "CAN decoder (receive-only) pid=$! (all canN -> /tmp/.ndg_can.json); recording $([ "$CANREC" = 1 ] && echo "ON -> $CANRECF" || echo "off (CAN_RECORD=0)")" >>"$L"
   if [ "$CANREC" = 1 ]; then _fk=$(df -Pk "$HERE" 2>/dev/null | tail -n 1 | sed 's/  */ /g' | cut -d' ' -f4)
     # estimate from the parked capture: 1.20 MB in 90 s = 13.0 KB/s ~ 48 MB/h (98 % of it is can1)
     echo "  recording: expect ~48 MB/h; stick free ${_fk:-?} KB -> ~$(( ${_fk:-0} / 1024 / 48 )) h; ndg_canrx logs the measured rate to canrx.log every 10 min" >>"$L"; fi
