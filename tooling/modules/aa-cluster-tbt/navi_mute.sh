@@ -37,6 +37,10 @@ fi
 sec "S0 guards"
 grep -q '^AA_NAVI_MUTE=1' /tmp/.ndg_settings.conf 2>/dev/null || { mark "REFUSED: AA_NAVI_MUTE is not 1"; finish 2; }
 grep -q '^AA_CLUSTER_TBT=1' /tmp/.ndg_settings.conf 2>/dev/null || { mark "REFUSED: AA_CLUSTER_TBT is not 1 (nothing of ours to protect)"; finish 2; }
+# 3D-High only (on by default there): the frames it mutes are 3D-High's, and AppNavi's build-id check alone does not tell
+# the car family apart (one firmware serves several cars). optCanDB from the car detection: 2/3 or "...High" = 3D-High.
+_cdb=$(sed -n 's/^OPTCANDB=//p' /tmp/.ndg_car.conf 2>/dev/null | head -n 1)
+case "$_cdb" in 2|3|*High*|*high*) ;; *) mark "REFUSED: not a 3D-High car (optCanDB=${_cdb:-unknown})"; finish 2;; esac
 for f in ndg_inject "$SO"; do [ -f "$BIN/$f" ] || { mark "REFUSED: missing $BIN/$f"; finish 3; }; done
 W=${NAVI_MUTE_WAIT:-60}; i=0
 while [ -z "$P" ] && [ $i -lt "$W" ]; do sleep 1; i=$((i+1)); P=$(pidof1 AppNavi); done

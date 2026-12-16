@@ -1324,7 +1324,7 @@ static int nav_follow(int for_s){
         arrow_up=0; sm.have=0; }
       /* AA_TBT_LANES=1 (3D-High): the phone's lanes for this step from LANE_SHOW_M before the turn, as AppNavi: 0x640 bytes
          0-1 = metres to the turn (10 m steps, as AppNavi counts its lane point down) and the lane picture 0x680/0x681 */
-      int lanes_on = setting_int("AA_TBT_LANES",0)==1 && !lane_off;
+      int lanes_on = setting_int("AA_TBT_LANES",1)==1 && !lane_off;
       if (lanes_on){ il_t li; interlock(&li); if (!li.car3d || li.fam2d){ lanes_on=0; lane_off=1; logf_("nav-follow: AA_TBT_LANES=1 but this is not an opted-in 3D-High car - lanes off for this run"); } }
       uint8_t lf[LANE_LEN]; char ld[120]=""; int lane_want=0;
       if (lanes_on && has && n.lanes[0] && sm.h>=1 && sm.h<=LANE_SHOW_M && lane_build(n.lanes,lf,ld,sizeof ld)){
@@ -1389,7 +1389,9 @@ static int nav_follow(int for_s){
       /* AA_TBT_CARDS=1 (3D-High): AppNavi's TBT "card" (TP F2) - the cluster's turn card, which the HUD mirrors (15-12: the
          built-in nav sends it at every manoeuvre, we never did; the cluster showed "loading" for the whole AA drive). AppNavi
          sends F2 00 00 00 first and the card 0.2-0.5 s later; AA gives one step, so one card: the far arrow code + the road. */
-      if (setting_int("AA_TBT_CARDS",0)==1 && !card_off && showing){
+      if (!card_off && showing && setting_int("AA_TBT_CARDS",1)==1){ il_t ci; interlock(&ci);   /* on by default: 3D-High only */
+        if (!ci.car3d || ci.fam2d){ card_off=1; logf_("nav-follow: AA_TBT_CARDS=1 but this is not an opted-in 3D-High car - cards off for this run"); } }
+      if (setting_int("AA_TBT_CARDS",1)==1 && !card_off && showing){
         uint8_t cw[84]; int cn=0;
         if (has && arrow_up) cn=card_tp(cw,ar.tf,n.road);
         int differs = cn ? (cn!=lcardn || memcmp(cw,lcard,(size_t)cn)) : g_card_on;
@@ -1428,7 +1430,7 @@ static int nav_follow(int for_s){
       if (lockheld){ lock_release(); lockheld=0; } }
     if (g_pcsum[0] && !strstr(g_fsum,"manual timer")){ size_t l=strlen(g_fsum); snprintf(g_fsum+l,sizeof g_fsum-l," · %s",g_pcsum); }
     if (strcmp(lsum,g_fsum) || cyc-tstat>=2000){ snprintf(lsum,sizeof lsum,"%s",g_fsum); tstat=cyc; write_status(g_follow_why); }   /* hub heartbeat */
-    { int m=0; if (showing && setting_int("AA_NAVI_MUTE",0)==1){ il_t li; interlock(&li); m = li.car3d && !li.fam2d; }
+    { int m=0; if (showing && setting_int("AA_NAVI_MUTE",1)==1){ il_t li; interlock(&li); m = li.car3d && !li.fam2d; }
       navi_mute(m); }
     /* Between cycles: the cluster shows the LAST frame it got, so another app's frame (AppNavi's no-route 0x4CC type 08
        "compass", its invalid 0x4E8) blanks our arrow until we send again. The record/CAN work above stays on a 500 ms
