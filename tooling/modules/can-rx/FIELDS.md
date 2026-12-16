@@ -9,13 +9,14 @@ keep their old behaviour (0 + `_OK` 0). Byte numbers: B0 = first data byte. Litt
 | `BATT_KW` | total pack power, **+ = out of the pack (driving, climate, 12 V, heater), − = into the pack (charging, regen)** | computed `BATT_V × BATT_A / 1000` | kW, 0.01 | **High** |
 | `BATT_V` | pack voltage | can1 0x595 B6B7, unsigned LE | ×0.1 V | **High** |
 | `BATT_A` | pack current, + = discharge | can1 0x595 B4B5, **signed** LE | ×0.1 A | **High** |
-| `BT_MIN` / `BT_MAX` | battery (module) temperature min / max | can1 0x5D6 B4 / B5, signed | °C | Med |
+| `BT_MIN` / `BT_MAX` | battery (module) temperature min / max | can1 0x5D6 B4 / B5, signed; **3D-High (Ioniq 5): `BT_MIN` = 0x2FC B2, signed — min cell temp only, no max (Fidel10)** | °C | Med |
 | `BT_INLET` | coolant temperature, read as **inlet** | can1 0x598 B6, signed (frame sent on change) | °C | Med (name inferred) |
 | `BT_OUTLET` | 2nd coolant temperature, read as **outlet** (extra key) | can1 0x595 B0, signed | °C | Low |
 | `BT_HEATER` | battery heater power | can1 0x598 B3 ×100, or can0 0x57E B6 ×100 (same value, whichever came last) | W | **High** |
 | `BT_CHILLER` | battery chiller on (0/1) = `BT_CHILLW` > 0 | can0 0x135 B1 | 0/1 | Med (never seen on) |
 | `BT_CHILLW` | battery chiller power (extra key) = existing `BATW` | can0 0x135 B1 ×40 (vendor `CR_Datc_BatteryCompPwrCon_W`) | W | Med |
 | `CV_MIN` / `CV_MAX` | lowest / highest cell voltage (extra keys) | can1 0x595 B2 / B3 | ×0.02 V | Med |
+| `CDOOR` | charge-door state (3D-High / Ioniq 5) — 0 unknown, 1 open, 2 closed | 0x3AA `(B4>>1)&3`; M-CAN, may be absent on the I-CAN bus | enum | Low (Fidel10 car-validated) |
 | `KW1` | motor power, 10 Hz (extra key; `KW` is the on-change can0 0x57D) | can1 0x524 B6B7, signed LE | ×1/64 kW | Med-High |
 | `DRV_ONLY` | climate "driver only" on (0/1) | can0 0x132 B4 bits 2-3 == 1 | 0/1 | **High (vendor-exact)** |
 | `OTHER_KW` | **Other / unaccounted** = `BATT_KW` − (motor + A/C + PTC + LDC + battery heater), smoothed (EMA, τ 3 s). ≈ 0 parked; = drivetrain loss when driving; = −(charger power) when charging | computed at every can1 0x595 frame (`_SRC` `pack-minus-known`) | kW, 0.01 | **High** (parts), see "Power accounting" |

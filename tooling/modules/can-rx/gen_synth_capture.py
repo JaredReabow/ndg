@@ -6,16 +6,17 @@
   gen_synth_capture.py charge <out> [secs] SYNTHETIC Inster DC fast charge: display SoC 20 -> 80 % over <secs> (default 1200)
                                            at the EVKX curve x0.95 (battery side), then 90 s idle (+1.5 A). can1 0x595 (V, A) 5 Hz +
                                            can0 0x55D (SoC) 1 Hz. Tests the decoder's charging-curve recorder (NOT a real charge).
-3DH values: SoC 80 % (0x2FC B7=0xA0), batt-conditioning mode ON (0x25D d5>>6 = 2), heater 1500 W (0x25D d2 = 15 x100),
-indicator active (0x2AD d1 = 0x15 -> bits4-5 = 1), MG1 5 kW + MG2 3 kW, DTE 300 km, odometer 123456.7 km (0x227),
+3DH values: SoC 80 % (0x2FC B7=0xA0), min cell temp 15 degC (0x2FC B2=0x0F, signed), batt-conditioning mode ON
+(0x25D d5>>6 = 2), heater 1500 W (0x25D d2 = 15 x100), indicator active (0x2AD d1 = 0x15 -> bits4-5 = 1),
+charge door closed (0x3AA d4 = 0x04 -> (d4>>1)&3 = 2), MG1 5 kW + MG2 3 kW, DTE 300 km, odometer 123456.7 km (0x227),
 plus one 29-bit alias (0x9425A03 = 0x25D)."""
 import sys
 def w(o, t, bus, i, d, eff=False):
     o.write("%d can%d %s %d %s\n" % (t, bus, ("%08X" % i) if eff else ("%03X" % i), len(d), " ".join("%02X" % b for b in d)))
 def g3dh(out, secs):
-    fr = {0x2FC: [0,0,0,0,0,0,0,0xA0], 0x25D: [0,0,0x0F,0,0,0x80,0,0], 0x2AD: [0,0x15,0,0,0,0,0,0],
+    fr = {0x2FC: [0,0,0x0F,0,0,0,0,0xA0], 0x25D: [0,0,0x0F,0,0,0x80,0,0], 0x2AD: [0,0x15,0,0,0,0,0,0],
           0x253: [0,0,0,0,0,5,0,0], 0x2D8: [0,0,0,0,0,3,0,0], 0x2B7: [0x2C,0x01,0,0,0,0,0,0],
-          0x326: [0,0,0,0,0,0,0,0], 0x227: [0,0x87,0xD6,0x12,0,0,0,0], 0x1AB: [0]*8}
+          0x326: [0,0,0,0,0,0,0,0], 0x3AA: [0,0,0,0,0x04,0,0,0], 0x227: [0,0x87,0xD6,0x12,0,0,0,0], 0x1AB: [0]*8}
     with open(out, "w") as o:
         o.write("# SYNTHETIC 3DHigh (Ioniq 5-like) capture for gating tests - not a real car recording\n")
         for t in range(0, secs * 1000, 100):

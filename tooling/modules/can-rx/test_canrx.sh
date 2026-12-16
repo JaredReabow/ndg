@@ -44,6 +44,8 @@ printf 'CARTYPE=NE\nOPTCANDB=Generation3High\n' > "$T/ne.conf"; rp "$T/3dh.txt" 
 [ "$(J ne "s['CAR'],s['FAM'],s['SOC'],s['HEATW'],s['KW'],s['ODO']")" = "Ioniq 5/3DHigh|3DH|80|1500|8|123456.7" ] \
   && ok "synthetic 3DHigh + NE -> Ioniq 5/3DHigh; SoC 80, heater 1500 W, kW 5+3, ODO 123456.7 (0x227 decoded on 3DH)" || ko "$(J ne "s['CAR'],s['FAM'],s['SOC'],s['HEATW'],s['KW'],s['ODO']")"
 [ "$(J ne0 "s['CAR']")" = "3DHigh car" ] && ok "synthetic 3DHigh, no MICOM info -> '3DHigh car' (markers $(J ne0 "s['FAMN']"))" || ko "$(J ne0 "s['CAR']")"
+[ "$(J ne "s['BT_MIN'],s['CDOOR']")" = "15|2" ] \
+  && ok "3DHigh 0x2FC b2 -> min cell temp 15 degC (signed); 0x3AA -> charge door closed (2) [Fidel10]" || ko "$(J ne "s['BT_MIN'],s['CDOOR']")"
 printf '0 can0 7FF 1 00\n' > "$T/none.txt"; rp "$T/none.txt" none
 [ "$(J none "s['CAR']")" = "unknown" ] && ok "no family markers, no MICOM info -> unknown ($(J none "s['CARQ']"))" || ko "$(J none "s['CAR']")"
 printf 'CARTYPE=ZZ\n' > "$T/zz.conf"; rp "$CAP" zz "$T/zz.conf"

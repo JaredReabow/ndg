@@ -112,13 +112,15 @@ enum { KW, LDCW, ACW, PTCW, CLIMW, DATCW, BATW, HEATW, SOC, DTE, DTEC, SPD, SPDU
        /* e (thermal-power): power accounting, A/C compressor speed, battery coolant pump + temperatures (FIELDS.md) */
        OTHER_KW, DLOSS_KW, AC_RPM, AC_ON, PTC_ON, COOL_ACT, COOL_T1, COOL_T2,
        /* e: drive controls (drive-controls agent's analysis, dev/features/drive-controls/README.md) */
-       REGEN_LVL, DRIVE_MODE, MOTOR_NM, NFLD };
+       REGEN_LVL, DRIVE_MODE, MOTOR_NM,
+       /* f (3D-High battery extras, Fidel10 car-validated on a 2021 Ioniq 5 Gen5W 260128): charge-door state */
+       CDOOR, NFLD };
 #define FIRST_NULLKEY BATT_KW
 static const char *fname[NFLD] = { "KW","LDCW","ACW","PTCW","CLIMW","DATCW","BATW","HEATW","SOC","DTE","DTEC",
   "SPD","SPDU","ODO","WFL","WFR","WRL","WRR","AMB","GEAR","SCUPOS","CHG","CHGQ","RTIME","RTIMEQ","TSOC","TSOCQ",
   "ACW1","PTCW1","CAPWH","V12SOC","BMSSOC","SPD1","SPDU1","DTE1","ODO1","TSR","EMOT","EGEN","ECLIM","ELDC","EHEAT","PCST","PCACT","PCIND",
   "BATT_KW","BATT_V","BATT_A","BT_MIN","BT_MAX","BT_INLET","BT_OUTLET","BT_HEATER","BT_CHILLER","BT_CHILLW","CV_MIN","CV_MAX",
-  "KW1","DRV_ONLY","OTHER_KW","DLOSS_KW","AC_RPM","AC_ON","PTC_ON","COOL_ACT","COOL_T1","COOL_T2","REGEN_LVL","DRIVE_MODE","MOTOR_NM" };
+  "KW1","DRV_ONLY","OTHER_KW","DLOSS_KW","AC_RPM","AC_ON","PTC_ON","COOL_ACT","COOL_T1","COOL_T2","REGEN_LVL","DRIVE_MODE","MOTOR_NM","CDOOR" };
 static double fv[NFLD]; static long ft[NFLD]; static const char *fsrc[NFLD]; static int fset[NFLD];
 static void put(int f, double v, const char *src){ fv[f]=v; ft[f]=now_ms(); fsrc[f]=src; fset[f]=1; }
 static int ok(int f){ return fset[f]; }
@@ -480,13 +482,15 @@ static void decode(int ifi, uint32_t id, int eff, const uint8_t *d, int len){
      * same bits). 2 = conditioning mode on -> PCST 2 like the Inster's "armed". */
     if (len >= 6){ unsigned m = B(5)>>6; put(PCST, m == 2 ? 2 : 0, "3DH:25D"); } return;
   case 0x2AD: if (len >= 2) put(PCIND, (B(1)>>4)&3, "3DH:2AD"); return;      /* THEORY: EVBattCondIndSta d1 b4-5 (Fidel10: 0x15 active) */
-  case 0x2FC: case 0xBC2FA02: if (B(7) <= 200) put(SOC, B(7)*0.5, "3DH:2FC"); return;  /* xEV_SocDis */
+  case 0x2FC: case 0xBC2FA02: if (B(7) <= 200) put(SOC, B(7)*0.5, "3DH:2FC");         /* xEV_SocDis */
+    if (len >= 3 && B(2)) put(BT_MIN, (int8_t)B(2), "3DH:2FC"); return;               /* Fidel10 (car-validated): byte2 = min cell temp, signed degC (Gen3High); only min exists, transient 0 ignored */
   case 0x2B7: case 0xAC2B502: put(DTE, (B(1)&7)*256 + B(0), "3DH:2B7"); return;      /* VCU_DteBaseVal */
   case 0x316: case 0xC431501: put(DTEC, (B(4)&0x3f)*16 + (B(3)>>4), "3DH:316"); return; /* CLU_EVDTEDisp */
   case 0x227: case 0x8822502: if (fam != 2) return;                          /* 2D: 0x227 = HU precond TX */
     v = (B(3)<<16) | (B(2)<<8) | B(1);                                          /* CLU_OdoVal, 0.1 */
     if (v != 0xffffff) put(ODO, v*0.1, "3DH:227"); return;
-  case 0x326: case 0xC832501: put(CHG, (B(4)&3)==1, "3DH:326"); return;        /* CHRG_ChrgSta */
+  case 0x326: case 0xC832501: put(CHG, (B(4)&3)==1, "3DH:326"); return;        /* CHRG_ChrgSta (charging; cable-present is (B(3)>>2)&3 per Fidel10, no field) */
+  case 0x3AA: if (len >= 5) put(CDOOR, (B(4)>>1)&3, "3DH:3AA"); return;         /* Fidel10 (car-validated): charge-door (data[4]>>1)&3 = 1 open, 2 closed; M-CAN, may be absent on the I-CAN bus */
   case 0x333: case 0xCC33003: if (B(7) <= 200) put(TSOC, B(7)*0.5, "3DH:333"); return;  /* ScChgTargetSOCSync */
   case 0x334: case 0xCC33004: if (B(0) <= 200) put(TSOCQ, B(0)*0.5, "3DH:334"); return; /* QcChgTargetSOCSync */
   case 0x1F7: case 0x7C1F502: put(RTIMEQ, B(1)*256 + B(0), "3DH:1F7"); return; /* VCRM_QckChrgRmnTimeVal */
