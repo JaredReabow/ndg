@@ -361,8 +361,9 @@ rm -f /tmp/.ndg_cantx.logpath   # every plug: a new CAN TX log in this plug's fo
 # >>> mod:ev-model
 if [ "$(setv AA_EV_MODEL)" = 1 ]; then
   if [ "$EVOK" = 1 ]; then
-    ( EV_AA_WAIT=240 EV_AA_WATCH=900 sh "$CODE/modules/ev-model/arm.sh" ) >/dev/null 2>&1 </dev/null &
-    echo "EV model: launched in background (waits <=240 s for AppProjection)" >>"$L"; stamp "EV model launched (background)"
+    _evcap=$(setv EV_AA_CAPACITY_WH); case "$_evcap" in ''|0) _evcap= ;; *) _evcap="EV_AA_CAPACITY_WH=$_evcap" ;; esac   # per-stick pack size (0 = auto: BMS else Inster 49000)
+    ( EV_AA_WAIT=240 EV_AA_WATCH=900 $_evcap sh "$CODE/modules/ev-model/arm.sh" ) >/dev/null 2>&1 </dev/null &
+    echo "EV model: launched in background (waits <=240 s for AppProjection)${_evcap:+ with $_evcap}" >>"$L"; stamp "EV model launched (background)"
   else echo "EV model: REFUSED - car is $([ "$INSTER" = 0 ] && echo "not an Inster (type $_ct)" || echo "of unknown type (start the car with the stick in)"); its range model is the Inster's" >>"$L"; fi
 fi
 # <<< mod:ev-model
