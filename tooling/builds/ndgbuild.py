@@ -304,6 +304,12 @@ def assemble(bid, dest, quiet=False):
                 r = subprocess.run(sh.split() + ["-n", os.path.join(dest, rel)], capture_output=True)
                 if r.returncode:
                     fail.append("%s -n %s: %s" % (sh, rel, r.stderr.decode()[:200]))
+    # awk lint: the car's busybox awk (1.23.2) reads NAME ( as a call to function NAME (tooling/builds/check_awk.py)
+    shs = [os.path.join(dest, r) for r in written if r.endswith(".sh")]
+    if shs:
+        r = subprocess.run([sys.executable, "-I", os.path.join(T, "builds", "check_awk.py")] + shs, capture_output=True, text=True)
+        for ln in r.stdout.splitlines():
+            fail.append(ln.replace(dest + os.sep, ""))
     # QML lint (Qt 5.4 rejects these at load time: the page then fails to load on the car)
     for rel in written:
         if rel.endswith(".qml"):
