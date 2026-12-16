@@ -193,7 +193,7 @@ case "${1:-status}" in
     say "starting wireless Android Auto, full path (AP + receiver + SPP bridge + ListenSPP, ~30-40 s)"
     kill_matching "udhcpc -i wlan0"; kill_wpa_wlan0
     printf 'aa starting %s\n' "$(cut -d' ' -f1 /proc/uptime)" > "$STATEF"
-    # wireless-start.sh starts the dual-link supervisor itself (default mode), so nothing to chain here.
+    # wireless-start.sh starts the dual-link supervisor itself when WIFI_DUAL=1, so nothing to chain here.
     exec env NDG_AA_MODE=full NDG_AA_PROBE=0 PJ_WAIT="${PJ_WAIT:-86400}" AA_WAIT_APP="${AA_WAIT_APP:-180}" \
       sh "$SA/wireless-start.sh" ;;
   *) echo "usage: wifi-mode.sh status|ssh|aa"; exit 2 ;;
