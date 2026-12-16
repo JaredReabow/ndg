@@ -24,8 +24,8 @@ Item {
                 if (!st) { c.moveTo(x, y); st = true } else c.lineTo(x, y)
             }
             c.stroke()
-            c.fillStyle = "#6B7077"; c.font = "13px sans-serif"
-            c.fillText(String(Math.round(hi * 1000) / 1000), 2, 12); c.fillText(String(Math.round(lo * 1000) / 1000), 2, H - 2)
+            c.fillStyle = "#B4B9BF"; c.font = "17px sans-serif"
+            c.fillText(String(Math.round(hi * 1000) / 1000), 2, 16); c.fillText(String(Math.round(lo * 1000) / 1000), 2, H - 2)
         }
     }
 }

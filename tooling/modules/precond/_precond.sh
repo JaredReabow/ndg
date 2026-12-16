@@ -4,8 +4,10 @@
 # factory navigation does for a charger on the route, then counts both down to 0 over the chosen time and sends the vendor
 # cancel (also on Stop and on unplug). RAM-only: the binary is staged to an exec tmpfs (the stick is noexec).
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# privacy: CANService logs street / destination / charger names and TP text bytes only with the stick setting LOG_RAW=1
+[ -n "${NDG_LOG_RAW:-}" ] || NDG_LOG_RAW=$(sed -n 's/^LOG_RAW=\([0-9]*\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1); export NDG_LOG_RAW
 PC_DIR="$(cd "$(dirname "$0")" && pwd)"; PC_USB="$(cd "$PC_DIR/../.." && pwd)"
-EXP_CANSERVICE=48e8b5f71db588de609a98ff2db7f2c639e23d46c9442248923317a19e5013e8   # rewritten by the CANService build script
+EXP_CANSERVICE=55b863c6c30211a96a3a9f240ce5673c8d848ee39386d2cc57c9e9d9a7d35b58   # rewritten by the CANService build script
 PT_REQ=/tmp/.ndg_ptimer.req; PT_PID=/tmp/.ndg_ptimer.pid; PT_STF=/tmp/.ndg_ptimer_status; PT_JSON=/tmp/.ndg_ptimer.json
 pst(){ echo "$(date +%H:%M:%S 2>/dev/null) $*" > "$PT_STF"; }
 PC_SESS=$(cat /tmp/.ndg_session_dir 2>/dev/null); [ -d "$PC_SESS" ] || PC_SESS="$(cat /tmp/.ndg_stick_dir 2>/dev/null)"; [ -d "$PC_SESS" ] || PC_SESS="$PC_USB"

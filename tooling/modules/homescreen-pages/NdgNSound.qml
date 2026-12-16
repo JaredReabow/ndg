@@ -57,8 +57,8 @@ Item {
                          : (s.st === "auto-stop" ? "Engine off (standing still)" : (s.st === "no-data" ? "No CAN data: silent" : s.st)))))
     property color tColor: !sLive ? (stLine.indexOf("error") === 0 ? "#F07A6A" : "#C9CDD2") : (s.st === "run" || s.st === "demo" ? "#5BD17A" : "#D9A441")
     property int mix: setting("NSOUND_MIX", 0)
-    property string sub: !sLive ? (stLine.indexOf("error") === 0 ? stLine.replace(/^error: /, "") : (mix > 0 ? "Experimental: the voice-prompt channel ducks or mutes other audio; changes apply at the next Start" : "Start, then pick Media › Sounds of Nature (silent while N Sound plays): radio mutes it"))
-                       : (s.st === "run" ? (mix > 0 ? "Voice channel (experimental): other audio is ducked while it plays" : "No sound? Pick Media › Sounds of Nature (it is silent now), or play Bluetooth / Android Auto music") : (s.st === "demo" ? "40 s scripted drive, parked" : (s.st === "tone" ? "Chime once a second; check radio, Bluetooth, Android Auto" : (s.st === "auto-stop" ? "Restarts when you press the accelerator or roll" : "Waiting for the CAN decoder"))))
+    property string sub: !sLive ? (stLine.indexOf("error") === 0 ? stLine.replace(/^error: /, "") : (mix > 0 ? "Experimental: the voice-prompt channel ducks or mutes other audio; changes apply at the next Start" : (pg.setting("NSOUND_SILENCE", 0) === 1 ? "Start, then pick Media › Sounds of Nature (silent while N Sound plays): radio mutes it" : "Start, then play Bluetooth / Android Auto / USB music: it mixes in (the radio mutes it)")))
+                       : (s.st === "run" ? (mix > 0 ? "Voice channel (experimental): other audio is ducked while it plays" : (pg.setting("NSOUND_SILENCE", 0) === 1 ? "No sound? Pick Media › Sounds of Nature (it is silent now), or play Bluetooth / Android Auto music" : "No sound? Play Bluetooth / Android Auto / USB music (the head unit only opens its output for its own sources)")) : (s.st === "demo" ? "40 s scripted drive, parked" : (s.st === "tone" ? "Chime once a second; check radio, Bluetooth, Android Auto" : (s.st === "auto-stop" ? "Restarts when you press the accelerator or roll" : "Waiting for the CAN decoder"))))
     property bool ev: s.pf === "Electric+"
     property string gearTxt: !sLive ? "–" : (s.prnd === 1 ? "P" : (s.prnd === 2 ? "R" : (ev ? "EV" : (s.prnd === 3 ? "N" : (s.g > 0 ? String(s.g) : "N")))))
     property int curProf: setting("NSOUND_PROFILE", 0)
@@ -66,7 +66,9 @@ Item {
     property int pops: setting("NSOUND_POPS", 1)
 
     Text { x: 0; y: 0; text: "N Sound"; color: "#F4F5F6"; font.family: "HKMC_FONT_B"; font.pixelSize: 34 }
-    Text { x: 148; y: 12; text: "virtual engine · sound only, through the media speakers · RAM-only, off by default"; color: "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
+    // fast CAN data never seen on this car (hub.fastNote(), ndg_canrx FAST_SEEN 0): the subtitle becomes a short amber note
+    Text { x: 148; y: 12; width: pg.width - 148; elide: Text.ElideRight; property string fn: pg.hub ? pg.hub.fastNote() : ""
+           text: fn !== "" ? fn : "virtual engine · sound only, through the media speakers · RAM-only, off by default"; color: fn !== "" ? "#D9A441" : "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: fn !== "" ? 18 : 20 }
 
     // ---------------- tachometer ----------------
     NdgCard {
@@ -127,8 +129,8 @@ Item {
         contentWidth: width; contentHeight: behC.y + behC.height + 4; boundsBehavior: Flickable.StopAtBounds
     NdgCard {
         x: 0; y: 0; width: pg.rw; height: 156; title: "Play"; accent: pg.playing
-        help: "AUDIO PATH: 'Media mix' (recommended) plays inside the car's media sound: over Android Auto, Bluetooth or USB music it simply mixes in. 'Voice channel' (experimental) opens the channel nav prompts use: heard over the radio too, but it ducks or mutes whatever is under it, and on the car it left Android Auto media silent after a Stop. Media mix needs no channel: the head unit only sends its own sound to the speakers while one of its own media sources plays. FM radio does not count. While N Sound plays, Sounds of Nature is silent: pick Media › Sounds of Nature and you hear only the engine, at the volume knob's level. Bluetooth or Android Auto music also works (the engine mixes over it). Start follows the car until you tap Stop (pulling the stick no longer stops it; a reboot does). Demo plays a 40 s scripted drive (no driving needed). Test tone: a soft chime once a second for up to 5 minutes, to check the sound mixes over radio, Bluetooth and Android Auto, and with media paused. Volume and engine changes apply live."
-        // audio path (NSOUND_MIX): 0 silent Sounds of Nature, 1 navigation overlay (over any source), 2 Android Auto media mixing
+        help: "AUDIO PATH: 'Media mix' (recommended) plays inside the car's media sound: over Android Auto, Bluetooth or USB music it simply mixes in. 'Voice channel' (experimental) opens the channel nav prompts use: heard over the radio too, but it ducks or mutes whatever is under it, and on the car it left Android Auto media silent after a Stop. Media mix needs no channel: the head unit only sends its own sound to the speakers while one of its own media sources plays. FM radio does not count. With nothing playing, the head unit keeps its output closed: play some music, or set NSOUND_SILENCE=1 on the stick so Sounds of Nature is silent while N Sound plays and pick Media › Sounds of Nature. Bluetooth or Android Auto music also works (the engine mixes over it). Start follows the car until you tap Stop (pulling the stick no longer stops it; a reboot does). Demo plays a 40 s scripted drive (no driving needed). Test tone: a soft chime once a second for up to 5 minutes, to check the sound mixes over radio, Bluetooth and Android Auto, and with media paused. Volume and engine changes apply live."
+        // audio path (NSOUND_MIX): 0 media mix (silent Sounds of Nature only with NSOUND_SILENCE=1), 1 navigation overlay (over any source), 2 Android Auto media mixing
         Row { anchors.right: parent.right; y: -4; spacing: 6
             Text { anchors.verticalCenter: parent.verticalCenter; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 16; text: "Audio" }
             Repeater { model: [ { v: 0, t: "Media mix" }, { v: 1, t: "Voice channel (exp.)" } ]
@@ -163,8 +165,8 @@ Item {
                     MouseArea { anchors.fill: parent; onClicked: pg.pick("NSOUND_PROFILE", index) } } } }
     }
     NdgCard {
-        x: 0; y: 156 + 12 + 174 + 12; width: pg.rw; height: 178; title: "Sound"; note: "50 % is plenty; the car's volume knob scales it too"
-        help: "Volume scales the engine (10-100 %). 50 % is about twice as loud as the old 100 %; above that a limiter keeps the peaks just under full scale, so it gets denser rather than distorted. The car's own volume knob still applies on top. Crackle: the pops and bangs on lift-off, on the overrun and on downshifts. Flywheel = how quickly the revs rise and fall when you rev it standing still (Light snaps back, Heavy lingers). Reverb = a little room sound around the engine (Cabin is subtle; the car adds its own). Switching off (auto stop / Stop) winds the engine down over about a second. Gearbox off = one long gear (rpm just follows speed). Paddles off = the regen paddles only change regen, as normal."
+        x: 0; y: 156 + 12 + 174 + 12; width: pg.rw; height: 178; title: "Sound"; note: "100 % is clean now; the car's volume knob scales it too"
+        help: "Volume scales the engine (10-100 %; 50 % is half of 100 %). 100 % is the loudest clean level: a gentle limiter keeps the peaks 3 dB under full scale so music mixed on top does not clip. The car's own volume knob still applies on top. Crackle: the pops and bangs on lift-off, on the overrun and on downshifts. Flywheel = how quickly the revs rise and fall when you rev it standing still (Light snaps back, Heavy lingers). Reverb = a little room sound around the engine (Cabin is subtle; the car adds its own). Switching off (auto stop / Stop) winds the engine down over about a second. Gearbox off = one long gear (rpm just follows speed). Paddles off = the regen paddles only change regen, as normal."
         // volume
         Text { x: 0; y: 6; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "Volume" }
         Row { x: 120; y: 0; spacing: 8

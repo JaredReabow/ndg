@@ -90,7 +90,8 @@ Item {
         NdgCard {
             width: cc.pg ? cc.pg.cw : 400; height: cc.ch1; title: "Turn-by-turn on the cluster"; note: "Android Auto guidance → cluster"
             accent: cc.tbtShowing
-            help: "While driving: arrow, distance, approach bar, street and destination from the phone's own guidance, at most 2 updates a second, only when something changes (like the car's own navigation). Cleared when guidance stops, Android Auto disconnects or this is switched off. When the phone has no turn yet (\"head towards…\") the cluster shows the route without an arrow. On the cluster, select its navigation page."
+            help: "While driving: arrow, distance, approach bar, street and destination from the phone's own guidance, at most 2 updates a second, only when something changes (like the car's own navigation). Cleared when guidance stops, Android Auto disconnects or this is switched off. When the phone has no turn yet (\"head towards…\") the cluster shows the route without an arrow. On the cluster, select its navigation page. "
+                + "Upcoming stops (off by default): Android Auto sends only the next turn, so the cluster's turn list normally has one entry; with this on, entries 2 and 3 show the next stops still ahead on the route (a stop, a charging stop, the destination) with the distance from the entry before. The big arrow and its distance do not change."
             Text { x: 0; y: 0; width: parent.width - 100; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 21; text: "Mirror Android Auto guidance" }
             NdgToggle { x: parent.width - 86; y: -8; on: cc.tbtOn; onToggled: if (cc.pg) cc.pg.pick("AA_CLUSTER_TBT", on ? 0 : 1) }
             Row { x: 0; y: 48; spacing: 8; width: parent.width
@@ -103,6 +104,12 @@ Item {
                 NdgRow { label: "Destination"; vsize: 20; value: cc.destTxt
                          detail: cc.guiding && cc.nav.dest_name ? cc.nav.dest_name : "" }
                 NdgRow { label: "Cluster now"; vsize: 18; value: cc.tbtOn && cc.tx.follow ? String(cc.tx.follow) : "--" } }
+            // opt-in (AA_TBT_LIST_WAYPOINTS, default off): the cluster's turn list shows the next stops still ahead as items 2/3
+            Item { x: 0; y: parent.height - 44; width: parent.width; height: 44; opacity: cc.tbtOn ? 1 : 0.5
+                Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 100; elide: Text.ElideRight; color: "#C9CDD2"
+                       font.family: "HKMC_FONT_R"; font.pixelSize: 18; text: "Show upcoming stops in the cluster's turn list" }
+                NdgToggle { x: parent.width - 86; y: 0; on: cc.pg && cc.pg.set.AA_TBT_LIST_WAYPOINTS === 1
+                            onToggled: if (cc.pg) cc.pg.pick("AA_TBT_LIST_WAYPOINTS", on ? 0 : 1) } }
         }
         // ---------------- Maps -> battery preconditioning ----------------
         NdgCard {

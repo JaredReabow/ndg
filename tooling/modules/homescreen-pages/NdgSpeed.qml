@@ -26,7 +26,9 @@ Item {
     Timer { interval: 500; running: true; repeat: true; triggeredOnStart: true; onTriggered: pg.sample() }
 
     Text { x: 0; y: 0; text: "Speed"; color: "#F4F5F6"; font.family: "HKMC_FONT_B"; font.pixelSize: 34 }
-    Text { x: 116; y: 12; text: pg.lbl("vehicle · chassis (can1 I-CAN mirror, 10 Hz)"); color: "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
+    // fast CAN data never seen on this car (hub.fastNote(), ndg_canrx FAST_SEEN 0): the subtitle becomes a short amber note
+    Text { x: 116; y: 12; width: pg.width - 116; elide: Text.ElideRight; property string fn: pg.hub ? pg.hub.fastNote() : ""
+           text: fn !== "" ? fn : pg.lbl("vehicle · chassis (can1 I-CAN mirror, 10 Hz)"); color: fn !== "" ? "#D9A441" : "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: fn !== "" ? 18 : 20 }
 
     NdgCard {
         x: 0; y: 52; width: 520; height: 262; title: "Displayed speed"
