@@ -79,6 +79,21 @@ send(){ [ -p "$1" ] && { echo "$2" > "$1"; return 0; }; echo "  (no command FIFO
 wait_log(){ i=0; while [ $i -lt "$3" ]; do grep -qE "$2" "$1" 2>/dev/null && return 0; sleep 1; i=$((i+1)); done; return 1; }
 mark(){ echo "### $*" >>"$L"; printf '%s %s\n' "$(ts)" "$*" > /tmp/.ndg_aa_status 2>/dev/null; }
 
+# ---- SPP registration, cold-boot safe + keepalive (ported from Fidel10 docs/16 aa-on.sh register_spp; UNTESTED on car).
+#   vbtd uploads the BT patchram over /dev/ttyS0 (~10-25 s) before its bluez adapter answers on D-Bus, so a one-shot
+#   ListenSPP at T+Ns can fail (ServiceUnknown) or be wiped when BSA settles late. Poll setConnectableAttribute until the
+#   adapter answers, then discoverable + ListenSPP; the S9 loop re-asserts until the phone's TCP session is up.
+BLZ=org.bluez.Adapter.Adapter.v2_0_lge1; BLZP=/lge1; BLZIF=org.bluez.Adapter.Adapter.v2_0
+dbz(){ T 6 dbus-send --session --type=method_call --dest="$BLZ" "$BLZP" "$BLZIF.$1" "$2" >/dev/null 2>&1; }
+aa_listenspp(){ T 8 dbus-send --session --type=method_call --print-reply --dest="$BLZ" "$BLZP" "$BLZIF.ListenSPP" string:"$AAUUID" string:"Android Auto" >>"$L" 2>&1; }
+# an AA TCP session on :5288 (local port 0x14A8) is ESTABLISHED (st 01)? used as the mid-session guard
+aa_tcp_up(){ awk 'NR>1 && $2 ~ /:14A8$/ && $4=="01"{f=1} END{exit !f}' /proc/net/tcp 2>/dev/null; }
+register_spp(){   # poll for the adapter, then discoverable + ListenSPP (cold-boot safe)
+  _i=0; while [ "$_i" -lt "${AA_SPP_READY_WAIT:-45}" ]; do dbz setConnectableAttribute boolean:true && break; [ -f "$STOPF" ] && return 1; sleep 1; _i=$((_i+1)); done
+  echo "  vbtd bluez adapter answered after ${_i}s" >>"$L"
+  dbz setDiscoverableAttribute boolean:true; aa_listenspp; }
+reassert_spp(){ dbz setConnectableAttribute boolean:true; aa_listenspp; }   # keepalive single-shot (no long poll)
+
 # ---------------------------------------------------------------- teardown (idempotent; used by revert/unplug/timeout)
 teardown(){
   echo "== teardown ($1) $(ts) ==" >>"$L"
@@ -284,11 +299,10 @@ send "$VCMD" "arm ${PJ_PHONE:-}"; wait_log "$VLOG" "arm: (HOOKED|already|REFUSED
 grep -q "arm: HOOKED\|arm: already" "$VLOG" && mark "S7 vbtd bridge ARMED" || { mark "STOP: arm refused"; cat "$VLOG" >>"$L"; teardown arm; finish 11; }
 
 sec "S8 vendor ListenSPP (Android Auto UUID) - phone: open Android Auto / reconnect BT now"
-T 8 dbus-send --session --type=method_call --print-reply --dest=org.bluez.Adapter.Adapter.v2_0_lge1 /lge1 \
-  org.bluez.Adapter.Adapter.v2_0.ListenSPP string:"$AAUUID" string:"Android Auto" >>"$L" 2>&1
+register_spp   # cold-boot safe: wait for the vbtd bluez adapter, then discoverable + ListenSPP (Fidel10 docs/16; was a one-shot call)
 
 sec "S9 waiting up to ${PJ_WAIT}s for the phone"
-i=0; got=""
+i=0; got=""; _lastka=0
 while [ $i -lt "$PJ_WAIT" ]; do
   # b markers: WifiStartRequest/WifiInfoResponse/WifiStartResponse (full WPP frame log in native.log),
   # HOLDING = phone closed BT and the session is kept up for it, AP-STA-CONNECTED / "sending ACK" = it joined our AP
@@ -299,6 +313,16 @@ while [ $i -lt "$PJ_WAIT" ]; do
   done
   case "$got" in *PHONE_TCP_CONNECTED*) break;; esac
   [ -f "$STOPF" ] && { mark "STOP requested (81)"; break; }
+  # keepalive (Fidel10 docs/16): until the phone's TCP session is up, re-assert ListenSPP/connectable every ~15 s (the
+  #   record is lost if vbtd settled late) and recover the vbtd bridge if vbtd restarted. Skipped once a session is
+  #   ESTABLISHED (mid-session guard: a new SPP/WPP mid-session makes the phone tear down + reconnect). In-loop = no
+  #   background sleeper (the module is strictly one-instance).
+  if ! aa_tcp_up && [ $((i - _lastka)) -ge 15 ]; then _lastka=$i
+    _cv=$(pidof1 vbtd-51)
+    if [ -n "$_cv" ] && [ "$_cv" != "$V" ]; then mark "S9 keepalive: vbtd pid $V -> $_cv; re-injecting + re-arming the bridge"
+      V=$_cv; grep -q ndg_vbtd_bridge.so /proc/$V/maps 2>/dev/null || run 30 "$STG/ndg_inject" "$V" "$STG/ndg_vbtd_bridge.so"
+      wait_log "$VLOG" "landmarks VALIDATED" 5; send "$VCMD" "arm ${PJ_PHONE:-}"; fi
+    reassert_spp; fi
   sleep 2; i=$((i+2))
 done
 echo "-- AP stations --" >>"$L"; T 4 iw dev "$W0" station dump 2>/dev/null | grep -iE '^Station|signal:' >>"$L"
