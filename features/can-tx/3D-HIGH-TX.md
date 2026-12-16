@@ -34,8 +34,31 @@ Independent checks:
 - The worked examples in PRECONDITIONING.md (`0x558 … 03 20 90` = 25 km / 18 min → `0x4ED … 19 90 00`) come out of
   `to3g()` unchanged (host test `test_cantx.sh`).
 
+## Windshield HUD (THEORY, never confirmed on an Ioniq 5)
+The frames above drive the **cluster**. The **windshield HUD** is separate: it ignores the cluster's 0x4CC arrow and
+shows nothing unless it also receives a turn distance on **0x63E** and an **F2 maneuver list** on the text ISO-TP id.
+This is Fidel10's root-cause on a 2021 Ioniq 5 (their first demo lit the cluster — destination name, checkered flag, ETA —
+but the HUD stayed blank until 0x63E + F2 were added) and the layouts in JacobPantuso/numen-docs (decoded on an Ioniq 6).
+
+`nav-follow` now sends these on a 3D-High car when `AA_TBT_HUD=1` (default on; needs both opt-ins), right after each
+maneuver, on top of the cluster frames:
+
+| What | ID | Layout (our encoder) | Source |
+|---|---|---|---|
+| HUD turn distance | **0x63E** | `[tenths<<4\|unit, 00, this-turn m LE, next-turn m LE (0=unknown), 00, 00]` | numen-docs (HUD reads distance here **only**); Fidel10 `hud_demo.c` |
+| HUD maneuver list | **TP 0x6E7** | `F2 00 00` (blank), then ≥310 ms later `F2 01 <code> 00 00 <UTF-16LE street> 00 00 00` | numen-docs §F2; code map in `MAN_HUD[]` (right 0x43, left 0x46, sharp 0x44/0x45, slight 0x42/0x47, U-turn 0x48, fork 0x92, roundabout 0x60+exit) |
+
+Caveats (all logged as THEORY):
+- numen-docs is an **Ioniq 6** decode and explicitly warns the Ioniq 5 differs; it even puts the F2 list on **0x6DF**, while
+  Fidel10's Ioniq 5 demo used **0x6E7** (our text id), which is what we reuse. Confirm against a recording of the car's own
+  built-in navigation (`CAN_RECORD=1`).
+- The F2 street is written as UTF-16LE from a Latin-1 fast path (fine for ASCII road names).
+- Gated exactly like the other 3D-High TX: car3d (`CARFAM 3DH` + `TRY_UNTESTED=1` + `TRY_3D_CAN=1`); `build_cantx.sh`
+  asserts 0x63E is refused on any non-3D-High car. The only new D-Bus surface is 0x63E via the existing
+  `SetCANMicomRecv` and the F2 payload via the existing `SetCANTPMicomRecv` (0x6E7) call sites.
+
 ## What is not covered
-- **Lane guidance** (3D-High TP 0x680/0x681) is not built for any car yet.
+- **Lane guidance** (3D-High TP 0x680/0x681, F1) is not built for any car yet — the HUD shows the turn without it.
 - **The parked check** of the CAN TX test page reads the Inster's speed / brake / EPB messages, which a 3D-High car may
   not carry, so the hand tests can refuse there. The Maps follower and the preconditioning timer do not use it.
 - **Receive side (feedback)**: 3D-High decodes come from the vendor's own 3D-High decoder (`ndg_canrx`, tag `3DH:`):

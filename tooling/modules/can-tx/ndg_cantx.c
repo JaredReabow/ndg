@@ -165,6 +165,13 @@ static const uint8_t PC_DT_INV[8]  = {0xFF,0x00,0x00,0x00,0x00,0xFF,0xFF,0xF8};
 static const uint8_t ICON_REQ[8]   = {0x02,0x00,0x00,0x00,0x00,0x00,0x00,0x00};
 /* neutral 0x4E8: tenths 0 / unit m, value 0, flag F (none) -- Fidel10/WiCAN layout */
 static const uint8_t CLUSTER_CLEAR[8] = {0x00,0x00,0x00,0x00,0x00,0x00,0x0F,0x00};
+/* 3D-High WINDSHIELD HUD (THEORY, never confirmed on an Ioniq 5). The cluster works from 0x4CC alone, but the HUD
+ * ignores the cluster arrow and shows nothing without BOTH a turn distance on 0x63E AND an F2 maneuver list on the
+ * text ISO-TP id (Fidel10 root-cause on a 2021 Ioniq 5; numen-docs on an Ioniq 6). These have NO 2D-Inster source, so
+ * they are emitted directly, car3d-only (TRY_UNTESTED=1 + TRY_3D_CAN=1), and can be switched off with AA_TBT_HUD=0.
+ * NOTE: numen-docs (Ioniq 6) puts the F2 list on 0x6DF and warns Ioniq 5 layouts differ; Fidel10's Ioniq 5 demo used
+ * 0x6E7 (our text id), so we reuse 0x6E7. Record the car's own built-in-nav HUD frames (CAN_RECORD=1) to confirm. */
+#define ID_HUD63E 0x63E        /* HUD turn distance: [tenths<<4|unit, 00, this-turn m LE, next-turn m LE, 00, 00] */
 #define GAP_ANY_MS   40      /* >= 40 ms between any two frames */
 #define GAP_DISP_MS  200     /* 0x4E8 / 0x4CC each <= 5 Hz */
 #define FRESH_MS     2000    /* interlock data freshness */
@@ -286,6 +293,7 @@ static void logf_(const char *fmt, ...){
 /* ------------------------------------------------------------------ policy checks */
 static int id_allowed(long id){ for (size_t i=0;i<sizeof ALLOWED_IDS/sizeof ALLOWED_IDS[0];i++) if (id==ALLOWED_IDS[i]) return 1; return 0; }
 static int payload_ok(uint16_t id, const uint8_t d[8], const char **why){
+  if (id==ID_HUD63E) return 1;   /* 3D-High HUD turn distance, built internally from the nav record; car3d-gated in tx() */
   if (id==ID_ICON){ if (!memcmp(d,ICON_REQ,8)) return 1; *why="0x4CC payload must be 02 00 00 00 00 00 00 00"; return 0; }
   if (id==ID_CLUSTER){
     if ((d[0]&0x0F) > 4){ *why="0x4E8 unit nibble must be 0..4"; return 0; }
@@ -326,10 +334,15 @@ static int payload_ok(uint16_t id, const uint8_t d[8], const char **why){
   *why="ID not allowed"; return 0; }
 /* ISO-TP 0x49B text: F0 + UTF-16LE + 00 00 (street) or F4 00 + UTF-16LE + 00 00 (destination); <= 80 bytes */
 static int tp_ok(const uint8_t *p, int n, const char **why){
-  if (n<4 || n>80){ *why="0x49B text length 4..80"; return 0; }
+  if (n<3 || n>81){ *why="TP text length 3..81"; return 0; }
+  if (p[0]==0xF2){                                   /* 3D-High HUD maneuver list (no 2D source; car3d-only in tx_tp) */
+    if (n==3){ if (p[1]||p[2]){ *why="F2 blank list must be F2 00 00"; return 0; } return 1; }
+    if (n<8 || (n-8)%2 || p[n-1] || p[n-2] || p[n-3]){ *why="F2 list must be F2 count c0 c1 c2 + UTF-16LE + 00 00 00"; return 0; }
+    return 1; }
+  if (n<4){ *why="TP text length 4..81"; return 0; }
   int hdr = p[0]==0xF0 ? 1 : (p[0]==0xF4 && p[1]==0x00 ? 2 : 0);
-  if (!hdr){ *why="0x49B must start F0 (street) or F4 00 (destination)"; return 0; }
-  if ((n-hdr)%2 || p[n-1] || p[n-2]){ *why="0x49B: UTF-16LE + 00 00 terminator"; return 0; }
+  if (!hdr){ *why="TP must start F0 (street), F4 00 (destination) or F2 (HUD list)"; return 0; }
+  if ((n-hdr)%2 || p[n-1] || p[n-2]){ *why="TP text: UTF-16LE + 00 00 terminator"; return 0; }
   return 1; }
 
 /* ------------------------------------------------------------------ ndg_canrx JSON (receive-only data) */
@@ -653,11 +666,12 @@ static char il_last[700]="";
 static int tx(uint16_t id, const uint8_t d[8], const char *what, int need_il){
   char hx[64]; snprintf(hx,sizeof hx,"%02X %02X %02X %02X %02X %02X %02X %02X",d[0],d[1],d[2],d[3],d[4],d[5],d[6],d[7]);
   const char *why="";
-  if (!id_allowed(id)){ logf_("REFUSED id=0x%03X [%s] %s: ID NOT IN HARD-CODED ALLOWLIST " ALLOWED_TXT "%s",id,hx,what,
+  if (!id_allowed(id) && id!=ID_HUD63E){ logf_("REFUSED id=0x%03X [%s] %s: ID NOT IN HARD-CODED ALLOWLIST " ALLOWED_TXT "%s",id,hx,what,
                                   (id==0x0C7||id==0x4ED)?" (Ioniq 5 preconditioning IDs are not approved)":""); return 3; }
   if (!payload_ok(id,d,&why)){ logf_("REFUSED id=0x%03X [%s] %s: %s",id,hx,what,why); return 8; }
-  if (g_follow && !(id==ID_NAV||id==ID_BAR||id==ID_DEST||id==ID_PCST||id==ID_PCDT)){ logf_("REFUSED id=0x%03X [%s] %s: nav-follow may only send 0x115/0x123/0x1E7 (+TP 0x49B) and the Maps precond relay 0x227/0x558",id,hx,what); return 3; }
+  if (g_follow && !(id==ID_NAV||id==ID_BAR||id==ID_DEST||id==ID_PCST||id==ID_PCDT||id==ID_HUD63E)){ logf_("REFUSED id=0x%03X [%s] %s: nav-follow may only send 0x115/0x123/0x1E7 (+TP 0x49B), the Maps precond relay 0x227/0x558, and the 3D-High HUD 0x63E",id,hx,what); return 3; }
   il_t il; interlock(&il); snprintf(il_last,sizeof il_last,"%s",il.why);
+  if (id==ID_HUD63E && !il.car3d){ logf_("REFUSED id=0x%03X [%s] %s: 0x63E is a 3D-High windshield-HUD frame (no 2D equivalent); needs a 3D-High car + both opt-ins (TRY_UNTESTED=1 + TRY_3D_CAN=1)",id,hx,what); write_status(il.why); return 3; }
   if ((id==ID_CLUSTER||id==ID_ICON) && il.fresh && !il.fam2d && !il.car3d){ logf_("REFUSED id=0x%03X [%s] %s: Ioniq 5 test ID: needs a 3D-High car and both opt-ins (TRY_UNTESTED=1 + TRY_3D_CAN=1)",id,hx,what); write_status(il.why); return 3; }
   if ((id==ID_CLUSTER||id==ID_ICON) && il.fam2d){ logf_("REFUSED id=0x%03X [%s] %s: Ioniq 5 test ID on an Inster (CARFAM 2D): 0x4E8 is the Inster's live radio-text ID, 0x4CC unknown here",id,hx,what); write_status(il.why); return 3; }
   if (g_follow){ aanav_t n; char fw[400]; int pcid = id==ID_PCST||id==ID_PCDT; int fo = pcid ? pc_follow_ok(&n,fw,sizeof fw) : follow_ok(&n,fw,sizeof fw);
@@ -701,8 +715,9 @@ static int tx_tp(const uint8_t *p, int n, const char *what, int need_il){
     snprintf(il.why,sizeof il.why,"%s%s",empty&&!need_il?"[exempt clear] ":"",fw); }     /* text is never exempt, only its clear */
   else if (need_il && !il.ok){ logf_("REFUSED TP id=0x49B [%s] %s: NOT PARKED/DATA: %s",hx,what,il.why); write_status(il.why); return 4; }
   if (!il.inster && !il.car3d){ logf_("REFUSED TP id=0x49B %s: Inster-only and ndg_canrx does not report CARFAM 2D + CARCODE AX (or an opted-in car)",what); return 3; }
+  if (p[0]==0xF2 && !il.car3d){ logf_("REFUSED TP F2 [%s] %s: the HUD maneuver list is a 3D-High-only frame (no 2D equivalent); needs both opt-ins",hx,what); return 3; }
   rate_wait(ID_TP_TEXT); last_id[5]=mono_ms(); last_any=last_id[5]; rate_commit();
-  uint8_t ay[3+80]; ay[0]=0x04; ay[1]=0x9B; ay[2]=(uint8_t)n; memcpy(ay+3,p,n);
+  uint8_t ay[3+81]; ay[0]=0x04; ay[1]=0x9B; ay[2]=(uint8_t)n; memcpy(ay+3,p,n);
   if (il.car3d){ ay[0]=0x06; ay[1]=0xE7; logf_("3D-THEORY TP 0x49B -> 0x6E7 (same payload; AppNavi canDBGen>=2; untested)"); }   /* 3D-High text ID */
   if (dry){ logf_("DRYRUN would send SetCANTPMicomRecv ay=[%02X %02X %02X %s] %s | %s: %s",ay[0],ay[1],n,hx,what,g_follow?"follow":"parked",il.why); return 0; }
   char err[160]=""; int rc;
@@ -719,6 +734,10 @@ static const char *MAN_NAME[10]={"straight","slight left","left","sharp left","l
 static const uint8_t MAN_NEAR[10]={0x0D,0x0D,0x0D,0x0D,0x1F,0x19,0x0D,0x0D,0x0D,0x19};
 static const uint8_t MAN_FAR[10] ={0x41,0x47,0x46,0x45,0x48,0xAE,0x42,0x43,0x44,0xAD};
 static const uint8_t MAN_DIR[10] ={0x00,0x2A,0x24,0x1E,0x24,0x24,0x06,0x0C,0x12,0x0C};
+/* 3D-High HUD F2-list maneuver codes per MAN_* index (numen-docs, decoded on an Ioniq 6; 0 = no HUD code for this step).
+   0 straight, 1 slight-L 0x47, 2 left 0x46, 3 sharp-L 0x45, 4 U-turn-L 0x48, 5 fork-L 0x92, 6 slight-R 0x42, 7 right 0x43,
+   8 sharp-R 0x44, 9 fork-R 0x92. THEORY on the Ioniq 5 (layouts may differ from the 6); car3d-only. */
+static const uint8_t MAN_HUD[10] ={0x00,0x47,0x46,0x45,0x48,0x92,0x42,0x43,0x44,0x92};
 /* text presets (no keyboard on the hub): street / destination names, sent as UTF-16LE */
 static const char *STREET[4]={"","NDG test","Main Street","Hauptstrasse"};
 static const char *DESTN[3]={"","Fast charger","Home"};
@@ -807,7 +826,7 @@ static int aa_to_man(int t){
 #define SMOOTH_UP_MS    3000   /* a small distance INCREASE (GPS jitter) must persist this long before it is shown */
 #define NEAR_IN_M        400   /* near (junction) layout below 400 m (MurzzZ) ... */
 #define NEAR_OUT_M       450   /* ... and back to far only at >= 450 m (hysteresis) */
-typedef struct { int ok, rb; uint8_t tn, tf, dir; char name[64]; } arrow_t;
+typedef struct { int ok, rb; uint8_t tn, tf, dir, hud; char name[64]; } arrow_t;
 static const uint8_t RB_DIR[12]={0x00,0x06,0,0x0C,0x12,0,0x18,0,0x1E,0x24,0,0x2A};   /* exit k -> direction (7.5 deg units) */
 static const char *RB_NAME[12]={"straight on","slight right","","right","sharp right","","back (U)","","sharp left","left","","slight left"};
 /* AA step -> cluster arrow. 0 = no arrow for it (merges, depart, ferries, destination, unknown, roundabouts without an exit
@@ -815,7 +834,7 @@ static const char *RB_NAME[12]={"straight on","slight right","","right","sharp r
 static int aa_arrow(const aanav_t *n, int rb_on, arrow_t *a){
   memset(a,0,sizeof *a);
   int man=aa_to_man(n->mv);
-  if (man>=0){ a->ok=1; a->tn=MAN_NEAR[man]; a->tf=MAN_FAR[man]; a->dir=MAN_DIR[man]; snprintf(a->name,sizeof a->name,"%s",MAN_NAME[man]); return 1; }
+  if (man>=0){ a->ok=1; a->tn=MAN_NEAR[man]; a->tf=MAN_FAR[man]; a->dir=MAN_DIR[man]; a->hud=MAN_HUD[man]; snprintf(a->name,sizeof a->name,"%s",MAN_NAME[man]); return 1; }
   int cw=-1;
   if (n->mv==32||n->mv==33) cw=1; else if (n->mv==34||n->mv==35) cw=0;           /* CW = left-hand traffic (IE/UK) */
   else if ((n->mv==30||n->mv==31) && n->side) cw = n->side==1;
@@ -824,7 +843,7 @@ static int aa_arrow(const aanav_t *n, int rb_on, arrow_t *a){
   int t = cw ? n->angle-180 : 180-n->angle, k;
   if (t>=-20 && t<=20) k=0; else if (t>20 && t<=60) k=1; else if (t>60 && t<=120) k=3; else if (t>120 && t<=165) k=4;
   else if (t<-20 && t>=-60) k=11; else if (t<-60 && t>=-120) k=9; else if (t<-120 && t>=-165) k=8; else k=6;
-  a->ok=1; a->rb=1; a->tn=a->tf=(uint8_t)((cw?0xC0:0x60)+k); a->dir=RB_DIR[k];
+  a->ok=1; a->rb=1; a->tn=a->tf=(uint8_t)((cw?0xC0:0x60)+k); a->dir=RB_DIR[k]; a->hud=(uint8_t)(0x60+k);   /* numen-docs: 60-series roundabout HUD code */
   snprintf(a->name,sizeof a->name,"roundabout (%s) %d deg -> %s",cw?"clockwise":"anti-clockwise",n->angle,RB_NAME[k]);
   return 1; }
 /* the phone's displayed distance (what Maps shows) -> cluster whole/unit/tenth; 0 = not usable */
@@ -950,6 +969,28 @@ static int pc_relay_step(int lockheld){
     if (!tx(ID_PCDT,d8,w,1)) pc_ldt=now; }
   snprintf(g_state,sizeof g_state,"precond relay: %ld km / %ld min",km,mn);
   return 1; }
+/* is the car a 3D-High car with both opt-ins on right now? (re-read each cycle, like the rest of the interlock) */
+static int car3d_now(void){
+  const char *pj = (dry && getenv("NDG_CANJSON")) ? getenv("NDG_CANJSON") : P_CANJSON;
+  long a; char *j=slurp(pj,&a); int r = j && is_3d_json(j); free(j); return r; }
+/* 3D-High WINDSHIELD HUD supplement (THEORY, never confirmed on an Ioniq 5). The cluster runs on 0x4CC alone; the HUD
+ * needs the turn distance on 0x63E AND an F2 maneuver list on the text ISO-TP id (Fidel10 root-cause; numen-docs layout).
+ * Called right after a successful maneuver send while guiding, car3d + AA_TBT_HUD only. tx()/tx_tp() enforce the car3d
+ * gate again, so this can never fire on a 2D car. On-change for the F2 list (ISO-TP lists must not be spammed). */
+static void hud3g_step(const arrow_t *a, unsigned long meters, unsigned du, unsigned dt, const char *road,
+                       uint8_t *lcode, char *lroad, size_t lroadsz){
+  unsigned long m = meters > 65535 ? 65535 : meters;
+  uint8_t d[8] = { (uint8_t)(((dt&0x0F)<<4)|(du&0x0F)), 0x00, (uint8_t)(m&0xFF), (uint8_t)((m>>8)&0xFF), 0x00,0x00,0x00,0x00 };
+  tx(ID_HUD63E, d, "3D-HUD turn distance (0x63E, THEORY: HUD reads distance here only)", 1);
+  if (!a->hud) return;                                   /* no HUD maneuver code for this step (e.g. straight on) */
+  if (a->hud==*lcode && !strcmp(road,lroad)) return;     /* on change only */
+  uint8_t blank[3] = {0xF2,0x00,0x00};
+  if (tx_tp(blank,3,"3D-HUD maneuver list clear (F2 blank, THEORY)",1)) return;
+  sleep_ms(310);                                         /* MICOM ISO-TP needs >= 300 ms between 0x6E7 frames */
+  uint8_t lst[84]; int k=0; lst[k++]=0xF2; lst[k++]=1; lst[k++]=a->hud; lst[k++]=0x00; lst[k++]=0x00;
+  for (const char *p=road; *p && k+5<=80; p++){ lst[k++]=(uint8_t)*p; lst[k++]=0x00; }  /* UTF-16LE (ASCII/Latin-1 fast path) */
+  lst[k++]=0x00; lst[k++]=0x00; lst[k++]=0x00;
+  if (!tx_tp(lst,k,"3D-HUD maneuver list (F2, THEORY)",1)){ *lcode=a->hud; snprintf(lroad,lroadsz,"%s",road); } }
 static int nav_follow(int for_s){
   g_follow=1;
   if (!dry){ FILE *f=fopen(P_FOLLOWPID,"w"); if (f){ fprintf(f,"%d\n",(int)getpid()); fclose(f); } }
@@ -960,6 +1001,7 @@ static int nav_follow(int for_s){
   long w115=0, w1E7=0; int over_log=0;                  /* wall time of our last 0x115 / 0x1E7; overwrite log budget */
   smooth_t sm; memset(&sm,0,sizeof sm); long t_arrow=-100000, tstat=-100000; int arrow_up=0, holdlog=0, destlog=0;
   char lsum[200]=""; int pcbusy=0;
+  uint8_t lhud_code=0; char lhud_road[100]="";   /* 3D-High HUD: last F2 maneuver code + road sent (on-change) */
   while (!g_stop && (for_s<=0 || mono_ms()-t0 < for_s*1000L)){
     long cyc=mono_ms(); aanav_t n; char why[400]; int ok=follow_ok(&n,why,sizeof why);
     int pcw = pc_relay_step(pcheld);                         /* Maps -> preconditioning (AA_PRECOND): its own PC lock */
@@ -979,6 +1021,8 @@ static int nav_follow(int for_s){
       long refresh_ms = (long)setting_int("AA_TBT_REFRESH_S",2)*1000; /* : 2 s keep-alive (AppNavi overwrites) */ if (refresh_ms>60000) refresh_ms=60000;
       arrow_t ar; int has = aa_arrow(&n,rb_on,&ar) && n.dist>=0;
       uint8_t f115[8], f123[8]; char w[200];
+      int c3d = car3d_now();                               /* 3D-High HUD supplement eligibility, re-read each cycle */
+      int hud_have=0; unsigned long hud_m=0; unsigned hud_du=0, hud_dt=0;
       if (has){
         long r=n.dist;
         if (!sm.have || sm.mv!=n.mv || sm.angle!=n.angle || strcmp(sm.road,n.road)){        /* a new step: start clean */
@@ -992,6 +1036,7 @@ static int nav_follow(int for_s){
         else if (sm.h!=r && sm.dvalid){ dw=sm.dw; du=sm.du; dt=sm.dt; src="held: small increase"; }
         else { own_disp((unsigned long)sm.h,&dw,&du,&dt); src=sm.h==r?"own rounding":"held: small increase"; sm.dw=dw; sm.du=du; sm.dt=dt; sm.dvalid=1; }
         follow_frames(&ar,sm.near,(unsigned long)sm.h,dw,du,dt,f115,f123);
+        hud_m=(unsigned long)sm.h; hud_du=du; hud_dt=dt; hud_have=1;   /* for the 3D-High HUD supplement after the send */
         char shown[24]; if (du) snprintf(shown,sizeof shown,"%lu.%u km",dw,dt); else snprintf(shown,sizeof shown,"%lu m",dw);
         snprintf(w,sizeof w,"nav-follow %s %ld m, shows %s (%s; %s; AA type %d)",ar.name,r,shown,src,sm.near?"near":"far",n.mv);
         t_arrow=cyc; arrow_up=1; holdlog=0; }
@@ -1022,6 +1067,8 @@ static int nav_follow(int for_s){
         if (r==4){ sleep_ms(500-(mono_ms()-cyc)); continue; }        /* interlock changed under us: next cycle decides */
         if (!r) r=tx(ID_BAR,f123,"nav-follow bar",1);
         if (!r){ memcpy(l115,f115,8); memcpy(l123,f123,8); t115=cyc; w115=wall_ms(); showing=1; sent=1; snprintf(g_state,sizeof g_state,"following: %.80s",w); } }
+      if (showing && hud_have && ar.ok && c3d && setting_int("AA_TBT_HUD",1))   /* 3D-High windshield HUD (THEORY, car3d-gated in tx) */
+        hud3g_step(&ar,hud_m,hud_du,hud_dt,n.road,&lhud_code,lhud_road,sizeof lhud_road);
       if (showing && n.dest_m>=0 && (n.eta_hh>=0 || n.eta_s>=0)){
         int hh=n.eta_hh, mm=n.eta_mm;
         if (hh<0){ time_t t=(time_t)(wall_ms()/1000+n.eta_s); struct tm tm; localtime_r(&t,&tm); hh=tm.tm_hour; mm=tm.tm_min; }
@@ -1057,7 +1104,7 @@ static int nav_follow(int for_s){
       if (strcmp(lastwhy,wk) || showing){ logf_("nav-follow: %s%s",showing?"STOP -> CLEAR: ":"idle, nothing sent: ",why); snprintf(lastwhy,sizeof lastwhy,"%s",wk);
                                  snprintf(g_state,sizeof g_state,"nav-follow idle"); write_status(why); }
       snprintf(g_fstate,sizeof g_fstate,"idle"); snprintf(g_fsum,sizeof g_fsum,"waiting: %s",!n.ok_rec?"no phone record (Android Auto not connected?)":!n.active?"no guidance in Maps":setting_on()?"car / record check failed":"switched off");
-      if (showing){ follow_clear("interlock lost"); showing=0; lst[0]=ldn[0]=0; memset(l1E7,0,8); }
+      if (showing){ follow_clear("interlock lost"); showing=0; lst[0]=ldn[0]=0; memset(l1E7,0,8); lhud_code=0; lhud_road[0]=0; }
       arrow_up=0; sm.have=0;
       if (lockheld){ lock_release(); lockheld=0; } }
     if (g_pcsum[0] && !strstr(g_fsum,"manual timer")){ size_t l=strlen(g_fsum); snprintf(g_fsum+l,sizeof g_fsum-l," · %s",g_pcsum); }
