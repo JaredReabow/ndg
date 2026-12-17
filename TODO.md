@@ -64,16 +64,30 @@ frames altogether (AA_NAVI_MUTE=1). `AA_TBT_NATIVE_LANES=1` restores the old yie
 - Precond: Maps-started preconditioning shown on the Preconditioning page; Stop for this route / Resume.
 - N Sound: Punch Medium at 100 % vs AA at 15; cruise quieter (Loudness and cruising card).
 - Battery page: power line back to green after regen; chart labels readable.
+- CarPlay audio shim premount (CP_WIRELESS_AUTO=1): "audio shim premount: bound ... at uptime N" before AppProjection
+  starts; cpaac.log shows "loaded into pid"; AA and CarPlay both work without a restart. Hub start with AA loaded:
+  one projection restart, then AA re-armed.
+- Settings toggles (untested features, developer tools, ...): page updates within ~2 s; runner.log shows
+  core.settings-apply finishing in a second or two (was 9-25 s).
 - CarPlay (untested, off by default): audio shim engages only if the framework sha matches (log shows the sha).
 - Hotspot name shows the car's name only after AA started once (/tmp/.ndg_aa_ssid written at AA start): write it at plug.
 
-## Still binary-only
+## Rebuilt from recovered source, untested on the car
 
-aa_nav.so, ndg_aa_native.so, ndg_vbtd_bridge.so (old sources on public-archive/feat/dual-projection-fast-start).
+aa_nav.so, ndg_aa_native.so, ndg_vbtd_bridge.so are now built from recovered source (on the stick from 20261217-1546). The
+previous prebuilt copies are in tooling/private/prebuilt/retired/next-e5db889/ if wireless AA or cluster TBT regress.
 test_canrx.sh / test_cantx.sh: ~20 / ~53 cases need the CAN captures lost in the wipe (or still expect main's
 behaviour); re-record a capture (parked + a short drive) and rebase the tests.
 
 ## Contributors' work not yet ported
+
+- beckershoff claude/aa-wireless-hardening, 9 commits of 2026-12-17 (after the b1b5482 merge): E-GMP gear selector and
+  drive power for N Sound, 3D-High speed feed, n-sound pipe cushion, 3D-High far-turn 0x4CC distance + hold/flicker,
+  HUD frames (AA_TBT_HUD opt-in), blank HUD maneuver list, usb2root re-fire guard (compare with our plug-id guard).
+- Issue #4 (EV6 MY22 EU, 260128): 3D-High cluster TBT and Maps preconditioning (0x0C7 + 0x4ED) confirmed live by the
+  reporter; README / MODULES.conf still call 3D-High CAN transmit "theory, never tried". Credit the reporter.
+- Issue #3 (Ioniq 5 AU, 240710): EV model end-to-end confirmed; 240710 already a "try" tier in _support.sh.
+- cheesedasher 6436c98: 240710 provisional can-rx overrides.
 
 - Oldcustard 5f1edfd / e541f6a: Wi-Fi switching payloads 30-33 and dual Wi-Fi (needs our home-Wi-Fi client moved out of
   payload.sh into the ssh module first), payload 34 (DLT dump).
