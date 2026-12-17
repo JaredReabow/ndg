@@ -78,7 +78,8 @@ needed** — a plain `Item` is the contract). Recipe (`power-widget/widget.sh` +
   per `payloads/[0-9]*.sh`. A tap = the menu **reads** `/tmp/.ndg_tap/<script>` via async XHR; the daemon polls
   `stat -c %X` and runs `$PAYDIR/<script>`, rc back into the JSON. AppSetup writes nothing. (The old
   QtQuick.LocalStorage channel never fired on-car: its DB sits under AppSetup's HOME=`/etc/xdg/weston`, writable in
-  the VM but not on the car.) Busybox awk also crashes on `printf "%s%s"` — avoid awk printf entirely.
+  the VM but not on the car.) Busybox awk also crashes on `printf "%s%s"` — avoid awk printf entirely. And `awk -f FILE` crashes every time
+  ("free(): invalid pointer", found in the VM on the car's busybox 1.23.2): inline programs only. `check_awk.py` flags both.
 
 ## 6. The payload framework
 - `payload.sh` — one-shot session run on each plug: WiFi, dev shell (SSH), read-only recon sections, then the

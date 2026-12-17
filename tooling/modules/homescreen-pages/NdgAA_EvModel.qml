@@ -102,9 +102,9 @@ Item {
                    text: cc.kwh(cc.useWh) + " kWh" + (cc.capSet === 0 ? "  · Auto" : "  · your choice") }
             Text { x: 150; y: 34; width: parent.width - 150 - 130; elide: Text.ElideRight; font.family: "HKMC_FONT_R"; font.pixelSize: 14
                    color: cc.fromCar ? "#5BD17A" : (cc.capSet > 0 ? "#8A8F96" : "#D9A441")
-                   text: cc.fromCar ? "✓ read from the car" : (cc.capSet > 0 ? "set by you · Auto goes back to the car's value" : "⚠ not read from the car: please check") }
+                   text: cc.fromCar ? "read from the car" : (cc.capSet > 0 ? "set by you · Auto goes back to the car's value" : "⚠ not read from the car: please check") }
             Rectangle { anchors.right: parent.right; y: 6; width: 120; height: 42; radius: 12; color: "#2B2D33"; border.color: "#43464D"
-                Text { anchors.centerIn: parent; text: cc.sizeOpen ? "Hide ▴" : "Change ▾"; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 17 }
+                Text { anchors.centerIn: parent; text: cc.sizeOpen ? "Hide" : "Change"; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 17 }   // no ▴ / ▾: the car font lacks them (drawn as a box)
                 MouseArea { anchors.fill: parent; onClicked: cc.sizeUser = cc.sizeOpen ? 0 : 1 } }
             Rectangle { visible: cc.sizeOpen; x: 0; y: 62; width: parent.width; height: 72; radius: 12
                 color: cc.pg ? cc.pg.chip(cc.capSet === 0) : "#2B2D33"; border.color: cc.capSet === 0 ? "#4CAF62" : "#43464D"

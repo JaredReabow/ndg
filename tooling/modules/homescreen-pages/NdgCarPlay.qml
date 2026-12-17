@@ -47,7 +47,7 @@ Item {
     Text { x: 150; y: 12; text: "wireless · factory receiver · runtime changes revert on reboot"; color: "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: 19 }
 
     NdgCard {
-        x: 0; y: 52; width: (pg.width - 18) / 2; height: 330
+        x: 0; y: 52; width: (pg.width - 18) / 2; height: 362   // 362: the two-line untested note under the cluster toggle fits inside
         title: "Wireless CarPlay"; note: pg.noWifi ? "no Wi-Fi radio on this head unit" : "experimental · on-car validation pending"
         accent: pg.running
         help: "Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI), via the ioniq5-mods iap2-bridge and addioCable-HyundaiCarplay; GPL-3.0-or-later, licences in LICENSES/ on the stick. The iAP2 worker advertises CarPlay over the factory Bluetooth adapter, then sends the iPhone the credentials for the shared Android Auto / CarPlay hotspot. The factory AppProjection handles AirPlay. The AP and worker run from RAM; a reboot returns to factory. The CarPlay worker and AP do not stop when the stick is removed. Turn-by-turn on the cluster (untested, needs \"Allow untested features\"): the phone's Apple Maps directions (arrow, distance, the next three turns, lanes, street, destination) go to the cluster through CANService, the same checked sender, limits and logging as Android Auto's cluster guidance; cleared when guidance stops or CarPlay disconnects. Music, Siri and calls (untested on the Inster): the libcpaac.so shim from the same projects is bind-mounted in RAM over the factory CarPlay framework so the receiver accepts the phone's AAC music and Opus Siri / call audio; the projection app restarts once when CarPlay starts (never while Android Auto or a USB iPhone is using it, and only on the framework build the shim was written for). Off = video and touch only."
@@ -66,16 +66,16 @@ Item {
         NdgToggle { x: parent.width - 78; y: 166; on: pg.set.CP_WIRELESS_AUTO === 1; onToggled: pg.pick("CP_WIRELESS_AUTO", on ? 0 : 1) }
         // CarPlay -> cluster (UNTESTED feature): CANService shows the phone's directions on the cluster, like Android Auto's
         Text { x: 0; y: 220; width: parent.width - 100; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "Turn-by-turn on the cluster" }
-        Rectangle { x: 0; y: 248; width: 92; height: 22; radius: 11; color: "#3A2E14"; border.color: "#D9A441"
+        Rectangle { x: 0; y: 256; width: 92; height: 22; radius: 11; color: "#3A2E14"; border.color: "#D9A441"
             Text { anchors.centerIn: parent; text: "untested"; color: "#F2D49B"; font.family: "HKMC_FONT_R"; font.pixelSize: 14 } }
         NdgToggle { x: parent.width - 78; y: 212; on: pg.set.CP_CLUSTER_TBT === 1; onToggled: pg.pick("CP_CLUSTER_TBT", on ? 0 : 1) }
-        Text { x: 100; y: 248; width: parent.width - 100; height: 44; wrapMode: Text.WordWrap; color: pg.set.CP_CLUSTER_TBT === 1 && pg.set.TRY_UNTESTED !== 1 ? "#F07A6A" : "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 15
+        Text { x: 100; y: 256; width: parent.width - 100; height: 44; wrapMode: Text.WordWrap; color: pg.set.CP_CLUSTER_TBT === 1 && pg.set.TRY_UNTESTED !== 1 ? "#F07A6A" : "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 15
                text: pg.set.CP_CLUSTER_TBT === 1 && pg.set.TRY_UNTESTED !== 1 ? "Also needs \"Allow untested features\" (Settings) - nothing is sent until then."
                      : "Never tried on a car. Apple Maps directions via the checked cluster sender only; EV routing stays off." }
     }
 
     NdgCard {
-        x: pg.width / 2 + 6; y: 52; width: pg.width / 2 - 6; height: 330
+        x: pg.width / 2 + 6; y: 52; width: pg.width / 2 - 6; height: 362
         title: "Shared hotspot"; note: "same SSID, key and channel as Android Auto"
         help: "Wireless CarPlay and wireless Android Auto share ONE 5 GHz hotspot (InsterAA): one per-stick WPA2 key, one channel, one name. The hotspot runs only while a projection is using it. The settings for it (channel, hide-name) are on the Projection settings page, because they are common to both."
         Text { x: 0; y: 6; width: parent.width - 20; wrapMode: Text.WordWrap; color: "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: 18
@@ -87,10 +87,10 @@ Item {
                text: "While either wireless projection owns the hotspot, the head unit's normal Wi-Fi connection is off. The phone gets the hotspot key over Bluetooth." }
         // media audio / Siri / calls shim (CP_AUDIO_SHIM, default on; untested on the Inster)
         Text { x: 0; y: 220; width: parent.width - 100; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "CarPlay music, Siri and calls" }
-        Rectangle { x: 0; y: 248; width: 92; height: 22; radius: 11; color: "#3A2E14"; border.color: "#D9A441"
+        Rectangle { x: 0; y: 256; width: 92; height: 22; radius: 11; color: "#3A2E14"; border.color: "#D9A441"
             Text { anchors.centerIn: parent; text: "untested"; color: "#F2D49B"; font.family: "HKMC_FONT_R"; font.pixelSize: 14 } }
         NdgToggle { x: parent.width - 78; y: 212; on: pg.set.CP_AUDIO_SHIM !== 0; onToggled: pg.pick("CP_AUDIO_SHIM", on ? 0 : 1) }
-        Text { x: 100; y: 248; width: parent.width - 100; height: 44; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 15
+        Text { x: 100; y: 256; width: parent.width - 100; height: 44; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 15
                text: "Restarts the projection app once at CarPlay start. Takes effect on the next CarPlay start." }
     }
     NdgStatusFooter { x: 0; y: pg.height - 22; msg: pg.hub ? pg.hub.status() : "" }

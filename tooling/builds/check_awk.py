@@ -58,6 +58,9 @@ def strip(code):
 bad = 0
 for f in sys.argv[1:]:
     src = open(f, encoding="utf-8", errors="replace").read()
+    for mm in re.finditer(r"(?<![\w./-])awk\b[^\n|;&]*?\s-f\s", src):   # busybox 1.23.2: `awk -f FILE` always crashes
+        bad += 1
+        print("%s:%d: busybox 1.23 'awk -f FILE' crashes (free(): invalid pointer); use an inline program" % (f, src[:mm.start()].count("\n") + 1))
     for base, prog in programs(src):
         lines = strip(prog)
         defined = set(re.findall(r"\bfunc(?:tion)?\s+([A-Za-z_]\w*)", "\n".join(lines)))

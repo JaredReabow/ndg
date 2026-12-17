@@ -224,10 +224,12 @@ Item {
                 var st = pg.niceStep((hi - lo) * 1.1)
                 hi = Math.ceil(hi / st) * st; lo = Math.floor(lo / st) * st; if (hi === lo) hi = lo + st; ytop = hi
                 function yv(v) { return T0 + PH - (v - lo) / (hi - lo) * PH }
+                // Canvas fonts need a real family: HKMC_FONT_R is only a font substitution, which Context2D rejects ("font
+                // families specified are invalid") and then ignores the WHOLE font string (size too: 10 px labels). New HD2.1 = its regular face. 18 px labels;
+                // no "kW" over the axis any more (the caption line above the graph names the unit; at a real size the two collided).
                 c.fillStyle = "#141518"; c.fillRect(0, 0, W, H)
-                c.strokeStyle = "#2E3036"; c.lineWidth = 1; c.fillStyle = "#B4B9BF"; c.font = "22px HKMC_FONT_R"; c.textAlign = "right"
-                for (var g = lo; g <= hi + st / 2; g += st) { c.beginPath(); c.moveTo(G, yv(g)); c.lineTo(W, yv(g)); c.stroke(); c.fillText(pg.axisLabel(g), G - 8, yv(g) + 8) }
-                c.fillText("kW", G - 7, 16)
+                c.strokeStyle = "#2E3036"; c.lineWidth = 1; c.fillStyle = "#B4B9BF"; c.font = "18px 'New HD2.1', sans-serif"; c.textAlign = "right"
+                for (var g = lo; g <= hi + st / 2; g += st) { c.beginPath(); c.moveTo(G, yv(g)); c.lineTo(W, yv(g)); c.stroke(); c.fillText(pg.axisLabel(g), G - 8, yv(g) + 6) }
                 c.strokeStyle = "#555A61"; c.beginPath(); c.moveTo(G, yv(0)); c.lineTo(W, yv(0)); c.stroke()
                 if (n < 2) return
                 var dx = PW / (L - 1), x0 = G + (L - n) * dx
@@ -271,12 +273,11 @@ Item {
                 function xs(s) { return G + s / 100 * PW }
                 function yv(v) { return T0 + PH - Math.min(v, ymax) / ymax * PH }
                 c.fillStyle = "#141518"; c.fillRect(0, 0, W, H)
-                c.strokeStyle = "#2E3036"; c.lineWidth = 1; c.fillStyle = "#B4B9BF"; c.font = "22px HKMC_FONT_R"
+                c.strokeStyle = "#2E3036"; c.lineWidth = 1; c.fillStyle = "#B4B9BF"; c.font = "18px 'New HD2.1', sans-serif"
                 c.textAlign = "right"
-                for (var g = 0; g <= ymax + gs / 2; g += gs) { c.beginPath(); c.moveTo(G, yv(g)); c.lineTo(W, yv(g)); c.stroke(); c.fillText(pg.axisLabel(g), G - 8, yv(g) + 8) }
-                c.fillText("kW", G - 7, 16)
+                for (var g = 0; g <= ymax + gs / 2; g += gs) { c.beginPath(); c.moveTo(G, yv(g)); c.lineTo(W, yv(g)); c.stroke(); c.fillText(pg.axisLabel(g), G - 8, yv(g) + 6) }
                 c.textAlign = "center"
-                for (var s = 0; s <= 100; s += 20) { c.beginPath(); c.moveTo(xs(s), T0); c.lineTo(xs(s), T0 + PH); c.stroke(); c.fillText(s + "%", Math.min(Math.max(xs(s), G + 14), W - 16), H - 3) }
+                for (var s = 0; s <= 100; s += 20) { c.beginPath(); c.moveTo(xs(s), T0); c.lineTo(xs(s), T0 + PH); c.stroke(); c.fillText(s + "%", Math.min(Math.max(xs(s), G + 18), W - 24), H - 3) }
                 // reference: dotted (even SoC % only = cheap dashes; Qt 5.4 has no setLineDash)
                 c.strokeStyle = "#E8A23A"; c.lineWidth = 2
                 if (pg.showRef) for (i = 0; i < 100; i += 2) {

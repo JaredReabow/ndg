@@ -90,7 +90,7 @@ Item {
                 c.lineWidth = 14; c.strokeStyle = "#2A2C31"; c.beginPath(); c.arc(cx, cy, r, a0, a0 + sw, false); c.stroke()
                 if (!pg.ev) { c.strokeStyle = "#6E2A26"; c.beginPath(); c.arc(cx, cy, r, ang(tach.red), a0 + sw, false); c.stroke() }
                 c.strokeStyle = tach.rpm >= tach.red && !pg.ev ? "#F07A6A" : "#5BD17A"; c.beginPath(); c.arc(cx, cy, r, a0, ang(tach.rpm), false); c.stroke()
-                c.fillStyle = "#7C8087"; c.font = "16px HKMC_FONT_R"; c.textAlign = "center"
+                c.fillStyle = "#7C8087"; c.font = "16px 'New HD2.1', sans-serif"; c.textAlign = "center"
                 for (var k = 0; k <= tach.scaleTop; k += 1000) {
                     var a = ang(k), major = pg.ev ? (k % 2000 === 0) : true
                     c.strokeStyle = k >= tach.red && !pg.ev ? "#D25A4E" : "#7C8087"; c.lineWidth = 3
@@ -187,7 +187,7 @@ Item {
                     Text { anchors.centerIn: parent; color: "#F4F5F6"; font.family: "HKMC_FONT_R"; font.pixelSize: 19; text: modelData.t }
                     MouseArea { anchors.fill: parent; onClicked: pg.pick("NSOUND_POPS", modelData.v) } } } }
         // crackle volume (NSOUND_POPVOL): its own level, next to the crackle choice; dimmed while crackle is off
-        Text { x: (pg.rw - 36) / 2; y: 49; width: 92; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "Crackle vol"; opacity: pg.pops > 0 ? 1 : 0.5 }
+        Text { x: (pg.rw - 36) / 2; y: 49; width: 92; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "… volume"; opacity: pg.pops > 0 ? 1 : 0.5 }
         Row { x: (pg.rw - 36) / 2 + 96; y: 42; spacing: 8; opacity: pg.pops > 0 ? 1 : 0.5
             Rectangle { width: 52; height: 38; radius: 10; color: pdMa.pressed ? "#3A3D44" : "#2B2D33"; opacity: pg.popVol > 10 ? 1 : 0.35
                 Text { anchors.centerIn: parent; color: "#F4F5F6"; font.family: "HKMC_FONT_B"; font.pixelSize: 28; text: "−" }

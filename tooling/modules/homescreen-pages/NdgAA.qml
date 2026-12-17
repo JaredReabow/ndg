@@ -137,8 +137,8 @@ Item {
                     Text { width: parent.width; elide: Text.ElideRight; color: "#B08A4A"; font.family: "HKMC_FONT_R"; font.pixelSize: 14; text: modelData.n } }
                 NdgToggle { x: parent.width - 86; y: 0; on: (pg.set[modelData.k] === undefined ? (modelData.d || 0) : pg.set[modelData.k]) === 1; onToggled: pg.pick(modelData.k, on ? 0 : 1) } } }
         // the shared hotspot settings (channel, hide-name) now live on their own page (common to AA + CarPlay)
-        Rectangle { x: 0; y: pg.noWifi ? 184 : 326; width: 340; height: 44; radius: 22; color: aaProjMa.pressed ? "#243042" : "#1B2430"; border.color: "#3C5574"
-            Text { anchors.centerIn: parent; text: "Projection settings (hotspot, nav priority)  ›"; color: "#CFE0F2"; font.family: "HKMC_FONT_R"; font.pixelSize: 18 }
+        Rectangle { x: 0; y: pg.noWifi ? 184 : 326; width: aaProjT.implicitWidth + 44; height: 44; radius: 22; color: aaProjMa.pressed ? "#243042" : "#1B2430"; border.color: "#3C5574"
+            Text { id: aaProjT; anchors.centerIn: parent; text: "Projection settings (hotspot, nav priority)  ›"; color: "#CFE0F2"; font.family: "HKMC_FONT_R"; font.pixelSize: 18 }
             MouseArea { id: aaProjMa; anchors.fill: parent; onClicked: if (pg.hub) pg.hub.page = "NdgProjection.qml" } }
     }
 
