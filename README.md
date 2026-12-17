@@ -282,16 +282,31 @@ not endorsements or claims of affiliation.
 
 - [gen5w_l-s5w_l](https://github.com/MurzzZ/gen5w_l-s5w_l) — native wireless Android Auto research (MurzzZ).
 - [ioniq5-gen5w-car-tweaks](https://github.com/Fidel10/ioniq5-gen5w-car-tweaks) — transport and EV-data research (Fidel10).
-- [ioniq6-carplay](https://github.com/LocalPaperAI/ioniq6-carplay) — sibling-platform CarPlay research (LocalPaperAI).
+- [addioCable-HyundaiCarplay](https://github.com/LocalPaperAI/addioCable-HyundaiCarplay) (formerly ioniq6-carplay) — wireless CarPlay on Gen5W, the base of our CarPlay bridge, and the 3D-High cluster encoder checked in PR #1 (LocalPaperAI).
+- [egmp-aa-ev-feat](https://github.com/willemcvu/egmp-aa-ev-feat) — the Android Auto EV-data approach our EV model follows, and preconditioning measurements (willemcvu).
 - [ioniq-5-Reverse-Engineering](https://github.com/JaredReabow/ioniq-5-Reverse-Engineering) — VM and reverse-engineering tooling (JaredReabow).
 - [opendbc](https://github.com/commaai/opendbc) — public CAN signal references (commaai).
 - [HMG-API](https://github.com/Open-HMG/HMG-API) — Android Auto EV-model research (Open-HMG).
+
+### CarPlay bridge (iap2bt)
+
+- **Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)** — GPL-3.0-or-later; the iAP2 / CarPlay stack.
+- The ioniq5-mods iap2-bridge share (GPL-3.0-or-later), as vendored in addioCable-HyundaiCarplay — the Gen5W bridge
+  NDG's `iap2bt` is built from, with NDG changes.
+
+### Contributors
+
+Thank you to everyone who tested on their own car, reported, or sent fixes:
+LocalPaperAI (3D-High cluster fix, #1), Oldcustard (IONIQ 6 / fw 260319 support, #2, #5),
+beckershoff (the plug-lock race fix), cheesedasher and Sobuno (usb2root and fw 240710 reports, #3),
+ultragain (Kia EV6 report and live preconditioning findings, #4).
 
 ### Bundled third-party components
 
 The bundled [BusyBox](third_party/), Dropbear, and tcpdump/libpcap components retain
 their upstream licences. Their notices and source references are kept under
-[`third_party/`](third_party/); they are not relicensed by NDG.
+[`third_party/`](third_party/); they are not relicensed by NDG. Every stick carries `LICENSES/` (GPL-3.0, GPL-2.0 and a
+NOTICE with each component's licence and where its source is).
 
 ## Licence
 NDG source is licensed under the [GNU General Public License, version 3 or later](LICENSE.md).
