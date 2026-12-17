@@ -45,6 +45,9 @@ log "profile: current DAW setting on the bus (0x53E CF_Lkas_Daw_USM) = $daw_now 
 # ---- the frames we WOULD send (documented, never transmitted while gated) ----
 # From features/profile/USM-SETTINGS-MAP.md: DAW OFF = ID 0x065 [d1=04 .. d5=0C] (d1[4:2]: High 4, Normal 3, Off 1; static RE,
 # the old d6=0x30 frame was a lane-keeping level), Speed-limit OFF = ID 0x06B [80 20 08 .. d7=20] (capture-confirmed)
+# CAUTION (2026-12-17): in the settings-actuation capture the head unit's own 0x065 presses used d1 bits 1:0, d2 bits 3:2,
+# d6 and d7 (d5=0C constant, each press followed by a release) and NEVER the d1[4:2] layout above: the DAW frame below is
+# probably wrong. Re-derive it from a timed capture before PROFILE_USM_SEND is ever enabled (see TODO.md).
 want_send=0
 case "$DAW" in 1) log "profile: DAW -> OFF would send SetCANMicomRecv ID 0x065 [00 04 00 00 00 0C 00 00] (d1[4:2]=1 = OFF) then the release [00 00 00 00 00 0C 00 00]"; want_send=1;;
                2) log "profile: DAW -> ON  would send ID 0x065 [00 0C 00 00 00 0C 00 00] (d1[4:2]=3 = Normal) then the release"; want_send=1;; esac
