@@ -59,7 +59,7 @@ cp_log_sync(){
 cleanup(){
   [ "$FINISHED" = 1 ] && return
   FINISHED=1
-  rm -f "$STOP"
+  rm -f "$STOP" /tmp/.ndg_cp_shim_busy
   if [ -n "$CHILD" ] && kill -0 "$CHILD" 2>/dev/null; then kill "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; fi
   stop_listeners
   _aa_pid=$(cat /tmp/.ndg_aa76.pid 2>/dev/null)
@@ -114,7 +114,8 @@ cp_audio_up(){
   if shim_in_ap; then   # an AppProjection from an earlier CarPlay start still has it (disabled by cpaac.off): re-enable
     cp_runfiles; SHIM=1; echo "audio shim: already in AppProjection pid $(ap_pid) - re-enabled, no restart" >>"$L"; return 0; fi
   . "$NDG_MODS/android-auto/_aa_rearm.sh"
-  if aa_owner_pid >/dev/null || aa_session_active; then
+  _ap=$(ap_pid)
+  if { [ -n "$_ap" ] && grep -q ndg_aa_native.so "/proc/$_ap/maps" 2>/dev/null; } || aa_session_active; then
     echo "audio shim: SKIPPED this start - Android Auto lives in AppProjection now (a restart would end it); stop Android Auto, then start CarPlay again for media audio" >>"$L"; return 0; fi
   apple_on_usb && { echo "audio shim: SKIPPED - an Apple device is on USB (a restart would end wired CarPlay / iPod)" >>"$L"; return 0; }
   mkdir -p /run/.ndg_cp_fw; chmod 755 /run/.ndg_cp_fw
@@ -184,6 +185,18 @@ rm -f "$STATE" "$LOG" /run/iap2bt/rx /run/iap2bt/tx /run/iap2bt/cptun.up /run/ia
 mkfifo /run/iap2bt/rx /run/iap2bt/tx || { mark "REFUSED: could not create iAP2 FIFOs"; exit 6; }
 chmod 600 /run/iap2bt/rx /run/iap2bt/tx
 
+# Media audio first, before Android Auto loads its helper into AppProjection: the shim needs one AppProjection restart,
+# which would end an AA helper / session, so after AA's S2 it is skipped (2026-12-17: skipped on both plugs, CarPlay
+# had no media audio). /tmp/.ndg_cp_shim_busy makes wireless AA's S2 wait (bounded) until AppProjection is back.
+sec "CarPlay: media audio, Siri and calls (libcpaac.so shim, CP_AUDIO_SHIM)"
+: > /tmp/.ndg_cp_shim_busy
+. "$NDG_MODS/android-auto/_aa_pid.sh"; AA_PID_STOPF=$STOP
+_ap=$(ap_pid); if [ -n "$_ap" ] && ! grep -q ndg_aa_native.so "/proc/$_ap/maps" 2>/dev/null; then
+  aa_stable_pid AppProjection "${AA_STABLE_S:-8}" 90 "$L" >/dev/null   # never restart it while the launcher still settles it
+fi
+cp_audio_up
+rm -f /tmp/.ndg_cp_shim_busy
+
 sec "CarPlay: stage shared bridge on exec-capable tmpfs"
 for c in /run /tmp; do
   fs=""; opts=""; while read -r _d mp t o _r; do [ "$mp" = "$c" ] && { fs=$t; opts=$o; }; done < /proc/mounts
@@ -207,9 +220,6 @@ run 45 sh "$NDG_MODS/android-auto/projection-ap.sh" acquire carplay "$$" "$PROJ_
   mark "REFUSED: shared projection AP could not be claimed"; exit 10; }
 AP_OWNED=1
 run 8 sh "$NDG_MODS/android-auto/projection-ap.sh" verify carplay "$$" || { mark "REFUSED: shared projection AP is not serving (see the verify line)"; exit 10; }
-
-sec "CarPlay: media audio, Siri and calls (libcpaac.so shim, CP_AUDIO_SHIM)"
-cp_audio_up
 
 sec "CarPlay: launch iAP2 accessory worker"
 {
