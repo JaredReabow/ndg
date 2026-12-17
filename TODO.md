@@ -50,16 +50,33 @@ Findings 2026-12-17:
 
 ## Cluster lane guidance
 
-Found 2026-12-17 (plug of 2026-12-16 23:48, `hu_can_tx.log`): both the odd strip ("30 m", wrong icons) and the strips that
-pop up for ~11 s on long stretches are **AppNavi's own free-drive lane guidance** (no route: 0x115 type 08, 0x1E7 FF FF FF),
-not ours. The phone's data and our lanes were right. CANService deliberately yields 0x123 when AppNavi shows a lane point
-("0x123 left to it"); when we do have lanes, AppNavi re-sends every ~0.6 s and we re-send at 2 Hz, so the strips flicker.
+Fixed 2026-12-17 (CANService rebuilt from recovered source): the odd "30 m" strip and the strips popping up on long
+stretches were AppNavi's free-drive lane guidance, which CANService used to yield to. While AA / CarPlay guides it now
+treats them as overwrites (our clear or our lanes re-sent between cycles), and navi_mute.so silences AppNavi's cluster
+frames altogether (AA_NAVI_MUTE=1). `AA_TBT_NATIVE_LANES=1` restores the old yield. Needs a drive to confirm.
 
-Fix (in the sender; the lane code exists only in next's prebuilt `CANService`, so it means rewriting lanes into
-`ndg_cantx.c`):
-1. While AA guides, treat any AppNavi lane frame as an overwrite even when the phone has no lanes: send our clears
-   (0x123 `FF FF FF 00 FF FF FF <bar>`, 0x4E1 / 0x4CF `F1` + zeros). Drop the "left to it" branch while AA is active.
-2. With lanes, re-send right after each AppNavi frame instead of on the 2 Hz tick.
-3. Optional `AA_TBT_NATIVE_LANES=0/1` (default 0) for people who want AppNavi's strip when the phone has none.
-Alternative: Oldcustard's fork has `navi_mute.so` (silences AppNavi in RAM while AA guides); check whether it also stops
-AppNavi's cluster frames.
+## On-car checks for the 2026-12-17 build
+
+- Wireless AA fast start (AA_FAST_START=1): S2 inject / ListenSPP / phone connected uptimes (was ~93 / ~103 s, aim
+  ~50 / ~60 s); "S2b shims before ListenSPP" line; first session has nav + EV model. Fallback: switch it off, replug.
+- navi_mute on the Inster: arms (AppNavi build-id matches the 260127 landmarks) or refuses cleanly; no AppNavi strips.
+- Lanes: no flicker when Maps has lanes; no stray strips on straights.
+- Precond: Maps-started preconditioning shown on the Preconditioning page; Stop for this route / Resume.
+- N Sound: Punch Medium at 100 % vs AA at 15; cruise quieter (Loudness and cruising card).
+- Battery page: power line back to green after regen; chart labels readable.
+- CarPlay (untested, off by default): audio shim engages only if the framework sha matches (log shows the sha).
+- Hotspot name shows the car's name only after AA started once (/tmp/.ndg_aa_ssid written at AA start): write it at plug.
+
+## Still binary-only
+
+aa_nav.so, ndg_aa_native.so, ndg_vbtd_bridge.so (old sources on public-archive/feat/dual-projection-fast-start).
+test_canrx.sh / test_cantx.sh: ~20 / ~53 cases need the CAN captures lost in the wipe (or still expect main's
+behaviour); re-record a capture (parked + a short drive) and rebase the tests.
+
+## Contributors' work not yet ported
+
+- Oldcustard 5f1edfd / e541f6a: Wi-Fi switching payloads 30-33 and dual Wi-Fi (needs our home-Wi-Fi client moved out of
+  payload.sh into the ssh module first), payload 34 (DLT dump).
+- Oldcustard / gschuurman resident (persistent) install: opt-in, untested-flagged; combine gschuurman's installer UI with
+  Oldcustard's guards (fw pin, crash-loop, disabled file, stick wins); never CAN TX without a stick.
+- addioCable 32c17d7 / f311a26: CarPlay phone switcher QML, wired-or-wireless popup text (need an app reload on-car).
