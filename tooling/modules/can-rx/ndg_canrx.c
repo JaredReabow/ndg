@@ -839,7 +839,7 @@ static void fast_power(FILE *o){
             "\"okw\":%.2f,\"ook\":%d,\"dlk\":%.2f,\"rgl\":%d,\"tq\":%.1f,\"ap\":%d,\"brk\":%d,\"prnd\":%d}",
           pok, bkw, ok(BATT_V)?fv[BATT_V]:0.0, ok(BATT_A)?fv[BATT_A]:0.0, mkw, mkw < 0 ? -mkw : 0.0, chg ? -bkw : 0.0, ct, clw, hw, fv0(LDCW),
           ok(OTHER_KW)?fv[OTHER_KW]:0.0, ok(OTHER_KW) && now_ms()-ft[OTHER_KW] <= C1_FRESH_MS, ok(DLOSS_KW)?fv[DLOSS_KW]:0.0,
-          ok(REGEN_LVL)?(int)fv[REGEN_LVL]:-1, ok(MOTOR_NM)?fv[MOTOR_NM]:0.0, F.ok_ap?F.ap:-1, F.ok_brk?F.brk:-1, F.ok_prnd?F.prnd:-1); }
+          ok(REGEN_LVL)?(int)fv[REGEN_LVL]:-1, ok(MOTOR_NM)?fv[MOTOR_NM]:(ok(KW)?mkw:0.0), F.ok_ap?F.ap:-1, F.ok_brk?F.brk:-1, F.ok_prnd?F.prnd:-1); }
 
 /* POWER ACCOUNTING (e, FIELDS.md "Power accounting"). At every 0x595 frame:
  *   known = motor kW (0x524, else 0x57D) + (A/C + PTC [selected source] + LDC + battery heater) / 1000
