@@ -95,11 +95,19 @@ wait_app(){ _lim=${1:-0}; _w=0; _prev=""; _stab=0; [ "$_lim" -gt 0 ] 2>/dev/null
     sleep "$_stab"; _w=$((_w+_stab))
   done; }
 # The AP owns wlan0: our cmdagent home-Wi-Fi client (/rw_data/cmdagent/wifi-connect.service) may still start after us
-# during boot and take wlan0 back. Cheap to re-check, so it runs after the AP is up and again before ListenSPP.
+# during boot and take wlan0 back. Cheap to re-check, so it runs after the AP is up, before ListenSPP, every few
+# seconds while waiting for the phone and every 10 s while a session is held.
+# udhcpd exits at once if it starts while $IP is missing ("is interface wlan0 up and configured?"): 17-12 the
+# address was flushed between S4 and udhcpd's start, the phone joined the AP but never got an address
+# (WifiConnectStatus -11 four times, no AA until a manual restart). So the guard also restarts a dead udhcpd.
+ap_up_dhcp(){ [ -n "$DH" ] && [ -f /tmp/.ndg_ap_udhcpd.conf ] || return 0
+  nohup $DH -f /tmp/.ndg_ap_udhcpd.conf >>"$L" 2>&1 & echo $! > /tmp/.ndg_ap_udhcpd.pid; }
 ap_guard(){ [ -f /tmp/.ndg_ap_wpa.pid ] || return 0
   if systemctl is-active wifi-connect.service >/dev/null 2>&1; then
-    T 10 systemctl stop wifi-connect.service >>"$L" 2>&1; mark "S4 stopped wifi-connect.service (home-Wi-Fi client would fight the AP)"; fi
-  ip -4 addr show "$W0" 2>/dev/null | grep -q " $IP/" || { ip addr add "$IP/24" dev "$W0" 2>/dev/null; mark "S4 re-added $IP on $W0 (another client flushed it)"; }; }
+    T 10 systemctl stop wifi-connect.service >>"$L" 2>&1; mark "S4 stopped wifi-connect.service (home-Wi-Fi client would fight the AP) @ $(ts)"; fi
+  ip -4 addr show "$W0" 2>/dev/null | grep -q " $IP/" || { ip addr add "$IP/24" dev "$W0" 2>/dev/null; mark "S4 re-added $IP on $W0 (another client flushed it) @ $(ts)"; }
+  if [ -n "$DH" ] && [ -f /tmp/.ndg_ap_udhcpd.conf ] && ! kill -0 "$(cat /tmp/.ndg_ap_udhcpd.pid 2>/dev/null)" 2>/dev/null; then
+    ap_up_dhcp; mark "S4 restarted udhcpd (it had exited - the phone would get no address) @ $(ts)"; fi; }
 
 # ---------------------------------------------------------------- teardown (idempotent; used by revert/unplug/timeout)
 teardown(){
@@ -224,13 +232,14 @@ network={
 EOF
 chmod 600 /tmp/.ndg_ap_wpa.conf
 # poll for AP-ENABLED (usually 2-4 s) instead of a blind sleep 10
-S=$(wc -l <"$L"); nohup wpa_supplicant -Dnl80211 -i"$W0" -c/tmp/.ndg_ap_wpa.conf >>"$L" 2>&1 & echo $! > /tmp/.ndg_ap_wpa.pid
+S=$(wc -l <"$L"); nohup wpa_supplicant -t -Dnl80211 -i"$W0" -c/tmp/.ndg_ap_wpa.conf >>"$L" 2>&1 & echo $! > /tmp/.ndg_ap_wpa.pid
 _i=0; while [ $_i -lt 30 ]; do tail -n +$((S+1)) "$L" | grep -q AP-ENABLED && break; sleep 1; _i=$((_i+1)); done
 tail -n +$((S+1)) "$L" | grep -q AP-ENABLED && mark "S4 AP-ENABLED $PJ_SSID bssid=$BSSID hidden=$APH (after ${_i}s)" || mark "S4 WARN no AP-ENABLED after ${_i}s (see supplicant lines)"
 printf 'start 10.10.0.10\nend 10.10.0.50\ninterface %s\nlease_file /tmp/.ndg_ap_udhcpd.leases\nopt router %s\nopt dns %s\nopt subnet 255.255.255.0\nopt lease 3600\n' "$W0" "$IP" "$IP" > /tmp/.ndg_ap_udhcpd.conf
 DH=""; if [ -x "$STG/busybox" ]; then DH="$STG/busybox udhcpd"; elif command -v udhcpd >/dev/null 2>&1; then DH=udhcpd; fi
 [ -z "$DH" ] && mark "S4 WARN no DHCP server available (phone needs static IP 10.10.0.x/24 gw $IP)"
-nohup $DH -f /tmp/.ndg_ap_udhcpd.conf >>"$L" 2>&1 & echo $! > /tmp/.ndg_ap_udhcpd.pid
+ip -4 addr show "$W0" 2>/dev/null | grep -q " $IP/" || { ip addr add "$IP/24" dev "$W0" 2>/dev/null; mark "S4 re-added $IP on $W0 before udhcpd (flushed after AP-ENABLED) @ $(ts)"; }
+ap_up_dhcp
 
 sec "S5 firewall: :5288 only from the AP subnet; DHCP on $W0"
 iptables -I INPUT 1 -p tcp --dport 5288 -j DROP
@@ -407,6 +416,7 @@ while [ $i -lt "$PJ_WAIT" ]; do
   done
   case "$got" in *PHONE_TCP_CONNECTED*) break;; esac
   [ -f "$STOPF" ] && { mark "STOP requested (81)"; break; }
+  [ $((i % 6)) -eq 0 ] && ap_guard
   sleep 2; i=$((i+2))
 done
 echo "-- AP stations --" >>"$L"; T 4 iw dev "$W0" station dump 2>/dev/null | grep -iE '^Station|signal:' >>"$L"
@@ -427,6 +437,7 @@ case "$got" in
     # <<< mod:aa-cluster-tbt
     ( read -r _me _x < /proc/self/stat; echo "$_me" > "$LOCKP"   # the hold process now owns the one-instance lock
       s=0; while [ $s -lt "$PJ_HOLD" ]; do sleep 10; s=$((s+10)) # : no longer ends on unplug (Stop / reboot do)
+        ap_guard
         _na=$(grep -c "NOTICE_ANSWERED" "$NLOG" 2>/dev/null); [ "${_na:-0}" -gt "${_nb:-0}" ] && { _nb=$_na; sleep 2; probe "76-notice-answered#$_na"; cp "$NLOG" "$OUT/native.log" 2>/dev/null; dltgrab "notice answered"; }
         grep -q "bridge: closed\|ending native session" "$NLOG" 2>/dev/null && break; [ -f "$STOPF" ] && break; done
       teardown "hold ended after ${s}s"; mark "session ended" ) >/dev/null 2>&1 </dev/null &
