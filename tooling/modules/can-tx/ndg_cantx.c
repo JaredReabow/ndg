@@ -139,14 +139,15 @@
 static int rb_type_ok(uint8_t t){
   int b = (t&0xF0)==0x60 || (t&0xF0)==0xC0, k=t&0x0F;
   return b && (k==0||k==1||k==3||k==4||k==6||k==8||k==9||k==11); }
-static const uint16_t ALLOWED_IDS[] = { 0x4E8, 0x4CC, 0x115, 0x123, 0x1E7, 0x227, 0x558 };
-#define ALLOWED_TXT "{0x4E8,0x4CC,0x115,0x123,0x1E7,0x227,0x558; TP 0x49B}"
+static const uint16_t ALLOWED_IDS[] = { 0x4E8, 0x4CC, 0x115, 0x123, 0x1E7, 0x227, 0x558, 0x63E };
+#define ALLOWED_TXT "{0x4E8,0x4CC,0x115,0x123,0x1E7,0x227,0x558,0x63E; TP 0x49B}"
 #define ID_TP_TEXT 0x49B          /* the ONLY ISO-TP ID; only via tx_tp() */
 #define ID_NAV  0x115
 #define ID_BAR  0x123
 #define ID_DEST 0x1E7
 #define ID_PCST 0x227
 #define ID_PCDT 0x558
+#define ID_HUDDIST 0x63E         /* 3D-High windshield HUD turn distance (opt-in AA_TBT_HUD; from factory capture 064143 + Fidel10). NOT an inster_id: sent as-is, car3d only */
 static int inster_id(uint16_t id){ return id==ID_NAV||id==ID_BAR||id==ID_DEST||id==ID_PCST||id==ID_PCDT||id==ID_TP_TEXT; }
 /* 0x115 clear (MurzzZ: type 08, byte 7 = F0) */
 static const uint8_t NAV_CLEAR[8] = {0x08,0x00,0x00,0x00,0x00,0x00,0x00,0xF0};
@@ -163,6 +164,7 @@ static const uint8_t PC_DT_INV[8]  = {0xFF,0x00,0x00,0x00,0x00,0xFF,0xFF,0xF8};
 #define ID_CLUSTER 0x4E8
 #define ID_ICON    0x4CC
 static const uint8_t ICON_REQ[8]   = {0x02,0x00,0x00,0x00,0x00,0x00,0x00,0x00};
+static const uint8_t HUD_CLEAR[8]  = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x00,0x00};   /* 0x63E HUD-distance clear (Fidel10/factory) */
 /* neutral 0x4E8: tenths 0 / unit m, value 0, flag F (none) -- Fidel10/WiCAN layout */
 static const uint8_t CLUSTER_CLEAR[8] = {0x00,0x00,0x00,0x00,0x00,0x00,0x0F,0x00};
 #define GAP_ANY_MS   40      /* >= 40 ms between any two frames */
@@ -327,12 +329,20 @@ static int payload_ok(uint16_t id, const uint8_t d[8], const char **why){
   if (id==ID_PCDT){
     if (d[0]!=0xFF||d[1]||d[2]||d[3]||d[4]||(d[7]&7)){ *why="0x558 must be FF 00 00 00 00 D>>3 .. (AppNavi layout)"; return 0; }
     return 1; }
+  if (id==ID_HUDDIST){   /* 3D-High windshield HUD turn distance (AA_TBT_HUD opt-in). Factory capture 064143 near form: 00 82 <dist LE> 34 00 14 00; clear = FF.. 00 00 */
+    if (!memcmp(d,HUD_CLEAR,8)) return 1;
+    if (d[0]!=0x00||d[1]!=0x82||d[4]!=0x34||d[5]!=0x00||d[6]!=0x14||d[7]!=0x00){ *why="0x63E must be 00 82 dist_lo dist_hi 34 00 14 00 (bytes 2-3 = metres LE) or the clear FF FF FF FF FF FF 00 00"; return 0; }
+    return 1; }
   *why="ID not allowed"; return 0; }
 /* ISO-TP 0x49B text: F0 + UTF-16LE + 00 00 (street) or F4 00 + UTF-16LE + 00 00 (destination); <= 80 bytes */
 static int tp_ok(const uint8_t *p, int n, const char **why){
   if (n<4 || n>80){ *why="0x49B text length 4..80"; return 0; }
+  if (p[0]==0xF2){   /* F2 maneuver list for the 3D-High HUD (AA_TBT_HUD opt-in; Fidel10 hud.rs text_list): F2 count c0 c1 c2 <UTF-16LE> 00 00 00, or blank F2 00 00. Built by our follower, so bound the length only */
+    if (n==3 && !p[1] && !p[2]) return 1;                          /* blank list */
+    if (n<8 || p[n-1] || p[n-2] || p[n-3]){ *why="0x6E7 F2: F2 count c0 c1 c2 + UTF-16LE + 00 00 00"; return 0; }
+    return 1; }
   int hdr = p[0]==0xF0 ? 1 : (p[0]==0xF4 && p[1]==0x00 ? 2 : 0);
-  if (!hdr){ *why="0x49B must start F0 (street) or F4 00 (destination)"; return 0; }
+  if (!hdr){ *why="0x49B must start F0 (street), F4 00 (destination) or F2 (HUD maneuver list)"; return 0; }
   if ((n-hdr)%2 || p[n-1] || p[n-2]){ *why="0x49B: UTF-16LE + 00 00 terminator"; return 0; }
   return 1; }
 
@@ -660,8 +670,9 @@ static int tx(uint16_t id, const uint8_t d[8], const char *what, int need_il){
   if (!id_allowed(id)){ logf_("REFUSED id=0x%03X [%s] %s: ID NOT IN HARD-CODED ALLOWLIST " ALLOWED_TXT "%s",id,hx,what,
                                   (id==0x0C7||id==0x4ED)?" (Ioniq 5 preconditioning IDs are not approved)":""); return 3; }
   if (!payload_ok(id,d,&why)){ logf_("REFUSED id=0x%03X [%s] %s: %s",id,hx,what,why); return 8; }
-  if (g_follow && !(id==ID_NAV||id==ID_BAR||id==ID_DEST||id==ID_PCST||id==ID_PCDT)){ logf_("REFUSED id=0x%03X [%s] %s: nav-follow may only send 0x115/0x123/0x1E7 (+TP 0x49B) and the Maps precond relay 0x227/0x558",id,hx,what); return 3; }
+  if (g_follow && !(id==ID_NAV||id==ID_BAR||id==ID_DEST||id==ID_PCST||id==ID_PCDT||id==ID_HUDDIST)){ logf_("REFUSED id=0x%03X [%s] %s: nav-follow may only send 0x115/0x123/0x1E7 (+TP 0x49B), 0x63E HUD and the Maps precond relay 0x227/0x558",id,hx,what); return 3; }
   il_t il; interlock(&il); snprintf(il_last,sizeof il_last,"%s",il.why);
+  if (id==ID_HUDDIST && !il.car3d){ logf_("REFUSED id=0x%03X [%s] %s: 0x63E HUD distance is 3D-High only (needs CARFAM 3DH + TRY_UNTESTED=1 + TRY_3D_CAN=1)",id,hx,what); write_status(il.why); return 3; }
   if ((id==ID_CLUSTER||id==ID_ICON) && il.fresh && !il.fam2d && !il.car3d){ logf_("REFUSED id=0x%03X [%s] %s: Ioniq 5 test ID: needs a 3D-High car and both opt-ins (TRY_UNTESTED=1 + TRY_3D_CAN=1)",id,hx,what); write_status(il.why); return 3; }
   if ((id==ID_CLUSTER||id==ID_ICON) && il.fam2d){ logf_("REFUSED id=0x%03X [%s] %s: Ioniq 5 test ID on an Inster (CARFAM 2D): 0x4E8 is the Inster's live radio-text ID, 0x4CC unknown here",id,hx,what); write_status(il.why); return 3; }
   if (g_follow){ aanav_t n; char fw[400]; int pcid = id==ID_PCST||id==ID_PCDT; int fo = pcid ? pc_follow_ok(&n,fw,sizeof fw) : follow_ok(&n,fw,sizeof fw);
@@ -974,6 +985,7 @@ static int nav_follow(int for_s){
   long t0=mono_ms(), t115=-100000, t1E7=-100000, tst=-100000, tdn=-100000; int showing=0, sent=0, lockheld=0, pcheld=0, textoff=0;
   uint8_t l115[8]={0}, l123[8]={0}, l1E7[8]={0}; char lst[100]="", ldn[100]="", lastwhy[400]="";
   long w115=0, w1E7=0; int over_log=0;                  /* wall time of our last 0x115 / 0x1E7; overwrite log budget */
+  long thud=-100000; uint8_t lhud[8]={0};               /* AA_TBT_HUD: last 0x63E HUD-distance frame + when */
   smooth_t sm; memset(&sm,0,sizeof sm); long t_arrow=-100000, tstat=-100000; int arrow_up=0, holdlog=0, destlog=0;
   char lsum[200]=""; int pcbusy=0;
   while (!g_stop && (for_s<=0 || mono_ms()-t0 < for_s*1000L)){
@@ -1060,6 +1072,11 @@ static int nav_follow(int for_s){
         if (r==4){ sleep_ms(500-(mono_ms()-cyc)); continue; }        /* interlock changed under us: next cycle decides */
         if (!r) r=tx(ID_BAR,f123,"nav-follow bar",1);
         if (!r){ memcpy(l115,f115,8); memcpy(l123,f123,8); t115=cyc; w115=wall_ms(); showing=1; sent=1; snprintf(g_state,sizeof g_state,"following: %.80s",w); } }
+      if (showing && setting_int("AA_TBT_HUD",0)){   /* 3D-High windshield HUD (opt-in): turn distance 0x63E (tx() refuses it on non-3D cars) */
+        uint8_t fh[8];
+        if (arrow_up && sm.have){ unsigned long m=(unsigned long)sm.h; fh[0]=0x00; fh[1]=0x82; fh[2]=(uint8_t)(m&0xFF); fh[3]=(uint8_t)((m>>8)&0xFF); fh[4]=0x34; fh[5]=0x00; fh[6]=0x14; fh[7]=0x00; }
+        else memcpy(fh,HUD_CLEAR,8);
+        if (memcmp(fh,lhud,8) || cyc-thud>=1000){ if (!tx(ID_HUDDIST,fh,"HUD turn distance (0x63E)",1)){ memcpy(lhud,fh,8); thud=cyc; } } }
       if (showing && n.dest_m>=0 && (n.eta_hh>=0 || n.eta_s>=0)){
         int hh=n.eta_hh, mm=n.eta_mm;
         if (hh<0){ time_t t=(time_t)(wall_ms()/1000+n.eta_s); struct tm tm; localtime_r(&t,&tm); hh=tm.tm_hour; mm=tm.tm_min; }
@@ -1078,7 +1095,12 @@ static int nav_follow(int for_s){
               n.dest_m<0?" (the old AAP 1.5 turn messages 0x8004/0x8005 carry no destination; it comes only in the rich 0x8006/0x8007 = AA_TBT_VER16)":""); }
       if (showing && !textoff && arrow_up && n.road[0] && (strcmp(n.road,lst) || (refresh_ms>0 && cyc-tst>=(refresh_ms>5000?refresh_ms:5000)))){
         uint8_t t[84]; int k=utf8_tp(t,1,n.road); int r=tx_tp(t,k,"nav-follow street (phone)",1);
-        if (!r){ snprintf(lst,sizeof lst,"%s",n.road); tst=cyc; }
+        if (!r){ snprintf(lst,sizeof lst,"%s",n.road); tst=cyc;
+          if (setting_int("AA_TBT_HUD",0)){   /* 3D-High HUD maneuver list: blank F2, then F2 count c0 c1 c2 + UTF-16LE street (Fidel10 hud.rs text_list); tx_tp maps to 0x6E7 on car3d */
+            uint8_t bl[3]={0xF2,0x00,0x00}; tx_tp(bl,3,"HUD maneuver list blank (F2)",1);
+            uint8_t fl[84]; int j=0; fl[j++]=0xF2; fl[j++]=0x01; fl[j++]=(uint8_t)(sm.arrow_ok?sm.arrow.tf:0x43); fl[j++]=0x00; fl[j++]=0x00;
+            for (const char *p=n.road; *p && j+5<=80; p++){ fl[j++]=(uint8_t)(unsigned char)*p; fl[j++]=0x00; }
+            fl[j++]=0x00; fl[j++]=0x00; fl[j++]=0x00; tx_tp(fl,j,"HUD maneuver list (F2)",1); } }
         else if (r!=4){ logf_("nav-follow: street text failed (rc %d) - text off for this guidance",r); textoff=1; } }
       /* the follow summary for the hub (AA page / CAN TX log card): what the cluster is being shown right now */
       { char d[80]="";
