@@ -336,7 +336,7 @@ static int payload_ok(uint16_t id, const uint8_t d[8], const char **why){
   *why="ID not allowed"; return 0; }
 /* ISO-TP 0x49B text: F0 + UTF-16LE + 00 00 (street) or F4 00 + UTF-16LE + 00 00 (destination); <= 80 bytes */
 static int tp_ok(const uint8_t *p, int n, const char **why){
-  if (n<4 || n>80){ *why="0x49B text length 4..80"; return 0; }
+  if (n<3 || n>80 || (n<4 && p[0]!=0xF2)){ *why="0x49B text length 4..80 (blank F2 list: 3)"; return 0; }
   if (p[0]==0xF2){   /* F2 maneuver list for the 3D-High HUD (AA_TBT_HUD opt-in; Fidel10 hud.rs text_list): F2 count c0 c1 c2 <UTF-16LE> 00 00 00, or blank F2 00 00. Built by our follower, so bound the length only */
     if (n==3 && !p[1] && !p[2]) return 1;                          /* blank list */
     if (n<8 || p[n-1] || p[n-2] || p[n-3]){ *why="0x6E7 F2: F2 count c0 c1 c2 + UTF-16LE + 00 00 00"; return 0; }
