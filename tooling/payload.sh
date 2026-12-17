@@ -584,7 +584,7 @@ fi
 # a previous session's monitors (pgrep, not a /proc walk with a `tr` per process: that took ~10-17 s at boot on-car)
 killp_needed && killp SetCANMicomRecv "micom.audio',eavesdrop"
 ( dbus-monitor --system "type='method_call',interface='com.lge.car.micom.audio',eavesdrop='true'" "type='signal',interface='com.lge.car.micom.audio'" 2>&1 |
-  while IFS= read -r l; do read -r _up _ < /proc/uptime; printf '%s %s\n' "$_up" "$l"; done >> "$OUT/hu_audio.log" ) </dev/null &
+  awk '{ getline u < "/proc/uptime"; close("/proc/uptime"); split(u, w, " "); print w[1] " " $0; fflush() }' >> "$OUT/hu_audio.log" ) </dev/null &
 set --; for m in $NDG_DBM; do set -- "$@" "type='method_call',interface='com.lge.car.micom.can',member='$m',eavesdrop='true'"; done
 # + the last 0x115 / 0x123 / 0x1E7 payload ANOTHER app asked MICOM to send -> /tmp/.ndg_hu_<id> (RAM):
 #   "<8 hex bytes> <sender> <uptime>". AppNavi keeps sending its own no-route 0x115 (type 08 = compass, on every heading
@@ -599,29 +599,33 @@ set --; for m in $NDG_DBM; do set -- "$@" "type='method_call',interface='com.lge
 # PRIVACY: the street / destination-name text the head unit sends to the cluster (ISO-TP 0x49B, 3D-High 0x6E7) is
 #   replaced by "(text hidden)" in the log (header bytes kept: ID, length, type); LOG_RAW=1 keeps it. Inline, no fork.
 _hr=$(setv LOG_RAW); mkdir -p /tmp/.ndg_cantx_bus 2>/dev/null
-( set -f; dbus-monitor --system "$@" 2>&1 |
-  while IFS= read -r l; do
-    read -r _up _ < /proc/uptime
-    case "$_up" in "$_hs".*) ;; *) _hs=${_up%%.*}; : > /tmp/.ndg_hu_alive;; esac
-    case "$l" in
-      *member=SetCANMicomRecv*) _nx=1; _tp=0; _tx=0; _snd=${l#*sender=}; _snd=${_snd%% *}; [ -e "/tmp/.ndg_cantx_bus/$_snd" ] && _nx=2;;
-      *member=SetCANTPMicomRecv*) _nx=0; _tp=1; _tx=0;;
-      "method "*|"signal "*|"error "*) _nx=0; _tp=0; _tx=0;;
-      *[0-9a-f][0-9a-f]\ [0-9a-f][0-9a-f]\ [0-9a-f][0-9a-f]*)
-        if [ "${_tx:-0}" = 1 ]; then l="      (text hidden)"
-        elif [ "${_tp:-0}" = 1 ]; then _tp=0
-          if [ "$_hr" != 1 ]; then set -- $l
-            case "$1 $2" in "04 9b"|"06 e7") _k="$1 $2 $3 $4"; [ "$4" = f4 ] && _k="$_k $5"; l="      $_k (text hidden; LOG_RAW=1 keeps it)"; _tx=1;; esac; fi
-        elif [ "${_nx:-0}" != 0 ]; then set -- $l
-          case "$1 $2 $3" in
-            "01 15 08"|"01 23 08"|"01 e7 08")
-              if [ "$_nx" = 1 ]; then printf '%s %s %s %s %s %s %s %s %s %s\n' "$4" "$5" "$6" "$7" "$8" "$9" "${10}" "${11}" "$_snd" "$_up" > "/tmp/.ndg_hu_$2"
-              elif [ "$2" = 15 ]; then printf '%s %s %s %s %s %s %s %s %s %s\n' "$4" "$5" "$6" "$7" "$8" "$9" "${10}" "${11}" "$_snd" "$_up" > /tmp/.ndg_hu_self; fi;;
-          esac; _nx=0; fi;;
-      *) if [ "${_tx:-0}" = 1 ]; then case "$l" in *]*) _tx=0;; *) l="      (text hidden)";; esac; fi;;
-    esac
-    printf '%s %s\n' "$_up" "$l"
-  done >> "$OUT/hu_can_tx.log" ) </dev/null &
+# TIMING FIX (2026-12-17): this was a `while read` loop. busybox ash reads a pipe one byte per syscall, so on a busy bus
+#   (~300k lines a plug) it fell up to ~35 s behind: the log's uptimes were late (settings-capture diffs failed) and so were
+#   the /tmp/.ndg_hu_<id> files CANService re-asserts from. One buffered awk does the same work. busybox 1.23 awk rules
+#   (DEV-GUIDE): no printf, no -v (ENVIRON), never `name (` in an expression.
+( NDG_HR="$_hr" dbus-monitor --system "$@" 2>&1 | NDG_HR="$_hr" awk '
+  { getline u < "/proc/uptime"; close("/proc/uptime"); split(u, w, " "); up = w[1]; sec = int(up)
+    if (sec != hs){ hs = sec; al = "/tmp/.ndg_hu_alive"; print "" > al; close(al); fflush() }
+    l = $0
+    if (index(l, "member=SetCANMicomRecv") > 0){ nx = 1; tp = 0; tx = 0
+      snd = substr(l, index(l, "sender=") + 7); sp = index(snd, " "); if (sp > 0) snd = substr(snd, 1, sp - 1)
+      bf = "/tmp/.ndg_cantx_bus/" snd; if ((getline junk < bf) >= 0) nx = 2; close(bf) }
+    else if (index(l, "member=SetCANTPMicomRecv") > 0){ nx = 0; tp = 1; tx = 0 }
+    else if (l ~ /^(method |signal |error )/){ nx = 0; tp = 0; tx = 0 }
+    else if (l ~ /[0-9a-f][0-9a-f] [0-9a-f][0-9a-f] [0-9a-f][0-9a-f]/){
+      if (tx == 1) l = "      (text hidden)"
+      else if (tp == 1){ tp = 0
+        if (ENVIRON["NDG_HR"] != "1" && (($1 == "04" && $2 == "9b") || ($1 == "06" && $2 == "e7"))){
+          k = $1 " " $2 " " $3 " " $4; if ($4 == "f4") k = k " " $5
+          l = "      " k " (text hidden; LOG_RAW=1 keeps it)"; tx = 1 } }
+      else if (nx != 0){
+        if ($1 == "01" && $3 == "08" && ($2 == "15" || $2 == "23" || $2 == "e7")){
+          v = $4 " " $5 " " $6 " " $7 " " $8 " " $9 " " $10 " " $11 " " snd " " up
+          if (nx == 1){ f = "/tmp/.ndg_hu_" $2; print v > f; close(f) }
+          else if ($2 == "15"){ f = "/tmp/.ndg_hu_self"; print v > f; close(f) } }
+        nx = 0 } }
+    else if (tx == 1){ if (index(l, "]") > 0) tx = 0; else l = "      (text hidden)" }
+    print up " " l }' >> "$OUT/hu_can_tx.log" ) </dev/null &
 ( : > "$OUT/hu_can_tx.senders"
   while grep -q " $STICK_MNT " /proc/mounts 2>/dev/null; do
     for u in $(grep -o 'sender=:[0-9.]*' "$OUT/hu_can_tx.log" 2>/dev/null | sort -u | cut -d= -f2); do
