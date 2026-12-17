@@ -31,16 +31,11 @@ stop_listeners(){
       string:"$1" string:"$2" >>"$L" 2>&1
   done
 }
-cleanup(){
-  [ "$FINISHED" = 1 ] && return
-  FINISHED=1
-  rm -f "$STOP"
-  if [ -n "$CHILD" ] && kill -0 "$CHILD" 2>/dev/null; then kill "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; fi
-  stop_listeners
-  _aa_pid=$(cat /tmp/.ndg_aa76.pid 2>/dev/null)
-  [ -n "$_aa_pid" ] && kill -0 "$_aa_pid" 2>/dev/null && echo "Android Auto still owns the shared vbtd bridge (pid $_aa_pid)" >>"$L"
-  [ "$AP_OWNED" = 1 ] && sh "$NDG_MODS/android-auto/projection-ap.sh" release carplay >>"$L" 2>&1
+# Copy iap2bt's log (scrubbed) and the shim's lines to the stick. At stop, and every 10 s while running: a car switched
+# off is not a clean stop, and the first car run (2026-12-17) left nothing but the launch line.
+cp_log_sync(){
   if [ -f "$LOG" ]; then
+    [ "$1" = final ] || { _sz=$(wc -c <"$LOG" 2>/dev/null); [ "${_sz:-0}" = "${_lsz:-x}" ] && return 0; _lsz=$_sz; }
     # PRIVACY: Apple Maps street / destination / lane text (Some("...")) and NowPlaying title/artist/album are
     # replaced before the usual filter (phone MACs / names hashed, passphrase hidden); kept only with LOG_RAW=1
     _src="$LOG"
@@ -51,13 +46,28 @@ cleanup(){
          "$LOG" > /run/iap2bt/iap2bt.nav 2>/dev/null; then _src=/run/iap2bt/iap2bt.nav; fi
     ndg_scrub_cp "$_src" "$OUT/carplay.log"
     rm -f /run/iap2bt/iap2bt.nav
+    [ -f "$STATE" ] && cp "$STATE" "$OUT/carplay.state" 2>/dev/null
   fi
-  rm -f "$PIDF" /tmp/.ndg_cp_nav.json /tmp/.ndg_cp_nav.json.tmp   # the guidance record dies with the worker
-  cp_audio_down
-  if [ -f "$CPAACLOG" ]; then   # the shim's timestamped lines only (its /info plist dumps carry the receiver's IDs)
+  # the shared vbtd bridge's log: which service each Bluetooth serial connection was for (AA / CarPlay iAP2)
+  for _v in /run/ndg_aa/vbtd.log /tmp/.ndg_vbtd.log; do [ -f "$_v" ] && { ndg_scrub_cp "$_v" "$OUT/vbtd-bridge.log"; break; }; done
+  if [ "$1" = final ] && [ -f "$CPAACLOG" ]; then   # the shim's timestamped lines only (its /info plist dumps carry the receiver's IDs)
     grep '^\[' "$CPAACLOG" 2>/dev/null | tail -n 3000 > /run/iap2bt/cpaac.lines 2>/dev/null
     ndg_scrub_cp /run/iap2bt/cpaac.lines "$OUT/cpaac.log"; rm -f /run/iap2bt/cpaac.lines
   fi
+  sync 2>/dev/null
+}
+cleanup(){
+  [ "$FINISHED" = 1 ] && return
+  FINISHED=1
+  rm -f "$STOP"
+  if [ -n "$CHILD" ] && kill -0 "$CHILD" 2>/dev/null; then kill "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; fi
+  stop_listeners
+  _aa_pid=$(cat /tmp/.ndg_aa76.pid 2>/dev/null)
+  [ -n "$_aa_pid" ] && kill -0 "$_aa_pid" 2>/dev/null && echo "Android Auto still owns the shared vbtd bridge (pid $_aa_pid)" >>"$L"
+  [ "$AP_OWNED" = 1 ] && sh "$NDG_MODS/android-auto/projection-ap.sh" release carplay >>"$L" 2>&1
+  rm -f "$PIDF" /tmp/.ndg_cp_nav.json /tmp/.ndg_cp_nav.json.tmp   # the guidance record dies with the worker
+  cp_audio_down
+  cp_log_sync final
   ( sh "$NDG_MODS/android-auto/bridge-reconcile.sh" ) >/dev/null 2>&1 </dev/null &
   mark "CarPlay stopped; shared AP released if no other projection owns it"
 }
@@ -240,6 +250,7 @@ RESTARTS=0
 while :; do
   while kill -0 "$CHILD" 2>/dev/null; do
     [ -f "$STOP" ] && { mark "CarPlay stop requested"; break 2; }
+    _t=$(( ${_t:-0} + 1 )); [ $((_t % 10)) = 0 ] && cp_log_sync
     sleep 1
   done
   [ -f "$STOP" ] && break

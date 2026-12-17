@@ -169,6 +169,10 @@ spp_keepalive(){ _kai=${AA_SPP_KEEPALIVE:-15}; [ "$_kai" -gt 0 ] 2>/dev/null || 
   case "$got" in *"[SPP_CONNECTED]"*) return 0;; esac
   [ "$i" -le "${AA_SPP_KEEPALIVE_MAX:-180}" ] || return 0
   [ $((i - ${_ka:-0})) -ge "$_kai" ] || return 0; _ka=$i
+  # CarPlay's worker registered its iAP2 / CarPlay services with vbtd: re-registering ours then got 13 (2026-12-17) and
+  # may push CarPlay's out. While it runs, leave the registrations alone (S8's own ListenSPP stays).
+  _cpw=$(cat /tmp/.ndg_carplay.pid 2>/dev/null)
+  if [ -n "$_cpw" ] && [ -d "/proc/$_cpw" ]; then [ "${_kacp:-0}" = 1 ] || { _kacp=1; echo "  S9 keepalive paused: CarPlay is running (pid $_cpw)" >>"$L"; }; return 0; fi
   _cv=$(pidof1 vbtd-51)
   if [ -n "$_cv" ] && [ "$_cv" != "$V" ]; then mark "S9 keepalive: vbtd restarted (pid $V -> $_cv) - re-arming the shared bridge"
     run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES"; V=$_cv; fi
@@ -520,13 +524,17 @@ while [ $i -lt "$PJ_WAIT" ]; do
   for m in SPP_CONNECTED "RX first bytes" "TX first bytes" WifiStartRequest WifiInfoResponse WifiStartResponse "HOLDING the session" \
            AP-STA-CONNECTED "sending ACK" TCP_LISTENING PHONE_TCP_CONNECTED "NATIVE_CONNECTED_DEVICE=1"; do
     case "$got" in *"[$m]"*) continue;; esac
-    if grep -q "$m" "$SNAP" 2>/dev/null; then got="$got[$m]"; mark "S9 $m  (+${i}s)"; fi
+    # the shared bridge logs "SPP_CONNECTED: CarPlay iAP2 ..." too: only an Android Auto link is the phone we wait for
+    _pat=$m; [ "$m" = SPP_CONNECTED ] && _pat="SPP_CONNECTED: Android Auto"
+    if grep -q "$_pat" "$SNAP" 2>/dev/null; then got="$got[$m]"; mark "S9 $m  (+${i}s)"; fi
   done
+  case "$got" in *"[CP_SPP]"*) ;; *) grep -q "SPP_CONNECTED: CarPlay" "$SNAP" 2>/dev/null && { got="$got[CP_SPP]"; mark "S9 an iPhone opened CarPlay iAP2 on the shared bridge (CarPlay's link, not ours)  (+${i}s)"; };; esac
   case "$got" in *PHONE_TCP_CONNECTED*) break;; esac
   [ -f "$STOPF" ] && { mark "STOP requested (81)"; break; }
   [ "$FAST" = 1 ] && { helper_check S9; spp_keepalive; }
   # every 6 s: home client stopped again, our IP back, a dead udhcpd restarted (Oldcustard 0540683)
   [ $((i % 6)) -eq 5 ] && sh "$NDG_MODS/android-auto/projection-ap.sh" guard 2>&1 | grep -v "^guard: no shared AP" >>"$L"
+  [ $((i % 30)) -eq 29 ] && { ndg_scrub_cp "$NLOG" "$OUT/native.log"; ndg_scrub_cp "$VLOG" "$OUT/vbtd.log"; }   # a car switched off keeps them
   sleep 1; i=$((i+1))
 done
 rm -f "$SNAP"
