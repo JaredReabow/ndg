@@ -558,7 +558,9 @@ static void write_status(const in_t *in, const char *st, double in_age){
 /* real-time loop: live feed / demo / tone */
 static int realtime(int mode, double secs){            /* mode 0 live, 1 demo, 2 tone */
   signal(SIGTERM, on_term); signal(SIGINT, on_term); signal(SIGHUP, on_term); signal(SIGPIPE, SIG_IGN);
-  fcntl(out_fd, 1031 /* F_SETPIPE_SZ */, 4096);          /* small pipe -> ~20 ms of latency instead of ~340 ms */
+  int pms; { const char *pe = getenv("NS_PIPE_MS"); pms = pe ? atoi(pe) : 340; if (pms < 40) pms = 40; if (pms > 1000) pms = 1000; }
+  fcntl(out_fd, 1031 /* F_SETPIPE_SZ */, pms * SR * 2 * 2 / 1000);   /* pipe cushion ~pms ms (default 340): absorb head-unit CPU stalls that underran at the old 4096 B (~20 ms). NS_PIPE_MS overrides; trade latency vs dropouts */
+  double ahead_max = pms * 0.85 / 1000.0;   /* produce up to this far ahead of real time to keep the pipe full */
   read_settings(); calibrate(); memset(&E, 0, sizeof E); engine_init(S.prof); E.engine_on = 1; E.rgl_prev = -1; E.prnd_prev = -1; E.prnd = -1; engine_wake(0);
   g_logev = 1; double nsum = 0;
   fprintf(stderr, "ndg_nsound %s: profile %d %s vol %d pops %d shifts %d paddle %d fly %d idle_s %d maxkmh %d\n",
@@ -593,7 +595,7 @@ static int realtime(int mode, double secs){            /* mode 0 live, 1 demo, 2
               in.spd, in.ap, in.brk, in.rgl, in.tq, E.rpm, E.gear, E.load, E.ovr, E.engine_on, S.prof, S.vol, S.fly, E.npop, E.nshift); }
     if (t >= nstat){ write_status(&in, mode == 1 ? "demo" : (mode == 2 ? "tone" : (!in.fresh ? "no-data" : (E.engine_on ? "run" : "auto-stop"))), now_s() - lastTchg); nstat = t + 0.2; }
     if (last) break;
-    double ahead = t - (now_s() - t0); if (ahead > 0.15) usleep((useconds_t)((ahead - 0.1) * 1e6));   /* /dev/null etc. */
+    double ahead = t - (now_s() - t0); if (ahead > ahead_max) usleep((useconds_t)((ahead - ahead_max*0.8) * 1e6));   /* keep ~ahead_max of audio buffered in the pipe; /dev/null etc. */
   }
   if (strcmp(p_status, "-")){ FILE *o = fopen(p_status, "w"); if (o){ fprintf(o, "{\"T\":0,\"st\":\"stopped\",\"pf\":\"%s\",\"pi\":%d}\n", E.p->name, E.pi); fclose(o); } }
   return 0; }

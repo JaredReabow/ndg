@@ -86,7 +86,8 @@ ns_start(){
   command -v aplay >/dev/null 2>&1 || { ns_st "error: aplay not found"; return 3; }
   mkdir -p "$NS_STG" && cp "$NS_USB/bin/ndg_nsound" "$NS_STG/ndg_nsound" && chmod 0755 "$NS_STG/ndg_nsound" || { ns_st "error: cannot stage the binary in /tmp"; return 3; }
   case "$(ns_setv NSOUND_DEV)" in 1) NS_DEV=media_mixer;; *) NS_DEV=main_mixer;; esac
-  NS_BUF=$(ns_setv NSOUND_BUF); case "$NS_BUF" in ''|*[!0-9]*) NS_BUF=80;; esac; [ "$NS_BUF" -ge 20 ] && [ "$NS_BUF" -le 200 ] || NS_BUF=80 # 80 ms (40 stuttered) # audio buffer ms (latency vs dropouts)
+  NS_BUF=$(ns_setv NSOUND_BUF); case "$NS_BUF" in ''|*[!0-9]*) NS_BUF=80;; esac; [ "$NS_BUF" -ge 20 ] && [ "$NS_BUF" -le 200 ] || NS_BUF=80 # 80 ms (40 stuttered) # aplay ring ms (latency vs dropouts)
+  NS_PIPE=$(ns_setv NSOUND_PIPE_MS); case "$NS_PIPE" in ''|*[!0-9]*) NS_PIPE=340;; esac; [ "$NS_PIPE" -ge 40 ] && [ "$NS_PIPE" -le 1000 ] || NS_PIPE=340 # synth pipe cushion ms: absorbs head-unit CPU stalls (raise if it still stutters, lower for less lag)
   ns_lg "== N Sound start: mode=$NS_MODE secs=${NS_SECS:-default} dev=$NS_DEV buf=${NS_BUF}ms profile=$(ns_setv NSOUND_PROFILE) vol=$(ns_setv NSOUND_VOL) pops=$(ns_setv NSOUND_POPS) sha=$(sha256sum "$NS_STG/ndg_nsound" 2>/dev/null | cut -c1-16)"
   # at plug (NS_WAIT=secs): the audio stack may not be up yet -> wait for the media manager + the sound card
   if [ -n "${NS_WAIT:-}" ]; then i=0; while [ $i -lt "$NS_WAIT" ] && { [ -z "$(pidof mediamanager 2>/dev/null)" ] || [ ! -e /proc/asound/card0 ]; }; do sleep 2; i=$((i+2)); done
@@ -99,7 +100,7 @@ ns_start(){
     n=0; max=1; [ "$NS_MODE" = run ] && max=30           # run: aplay can fail while the audio stack starts -> retry ~90 s
     while [ $n -lt $max ] && [ ! -f "$NS_STOPF" ]; do
       ns_st "on: $NS_MODE (dev $NS_DEV)"
-      "$NS_STG/ndg_nsound" "$NS_MODE" $NS_SECS 2>>"$NS_L" | aplay -q -D "$NS_DEV" -t raw -f S16_LE -r 48000 -c 2 -B $((NS_BUF*1000)) -F 10000 >>"$NS_L" 2>&1
+      NS_PIPE_MS=$NS_PIPE "$NS_STG/ndg_nsound" "$NS_MODE" $NS_SECS 2>>"$NS_L" | aplay -q -D "$NS_DEV" -t raw -f S16_LE -r 48000 -c 2 -B $((NS_BUF*1000)) -F 10000 >>"$NS_L" 2>&1
       rc=$?; ns_lg "pipeline ended (aplay rc=$rc, try $((n+1))/$max)"
       [ "$NS_MODE" = run ] || { [ $rc != 0 ] && [ ! -f "$NS_STOPF" ] && NS_AERR=$rc; break; }
       [ -f "$NS_STOPF" ] && break
