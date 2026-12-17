@@ -191,6 +191,14 @@ BIN="$CODE/bin"; [ -d "$BIN" ] || BIN="$CODE"
 if [ "$SUBRUN" != 1 ] && [ "${NDG_RT:-0}" != 1 ] && [ "$(setv STARTUP_CONFIRM)" != 0 ]; then
   NDG_LOG="$L" sh "$CODE/modules/startup-confirm/arm.sh" </dev/null; stamp "startup notice auto-press armed"
 fi
+# >>> mod:carplay
+# CarPlay media audio shim BEFORE AppProjection first starts (~8-13 s): it then loads with the shim and needs no restart
+# (otherwise the CarPlay worker restarts it once, before wireless AA loads its helper). Only when CarPlay starts at plug.
+if [ "$SUBRUN" != 1 ] && [ "${NDG_RT:-0}" != 1 ] && [ "$(setv CP_WIRELESS_AUTO)" = 1 ] && [ "$(setv CP_AUDIO_SHIM)" != 0 ] && \
+   [ -f "$CODE/modules/carplay/cpaac-premount.sh" ]; then
+  L="$L" BIN="$BIN" sh "$CODE/modules/carplay/cpaac-premount.sh" </dev/null; stamp "CarPlay audio shim premount done"
+fi
+# <<< mod:carplay
 
 # ============================================================ 0a. A NEW PLUG IN THE SAME BOOT: end the previous session's jobs
 # On-car (second plug ~1 min after the first): the previous session's wireless AA kept running from the replaced RAM copy
@@ -282,7 +290,7 @@ fi
 if [ "$SUBRUN" != 1 ] && [ "$(setv CP_WIRELESS_AUTO)" = 1 ]; then
   if [ "$WIFI_HW" = 0 ]; then echo "CP_WIRELESS_AUTO=1 ignored: this head unit has no Wi-Fi radio" >>"$L"
   elif [ -f "$CODE/modules/carplay/start.sh" ]; then
-    ( sh "$CODE/modules/carplay/start.sh" ) >/dev/null 2>&1 </dev/null &
+    ( CP_AT_PLUG=1 sh "$CODE/modules/carplay/start.sh" ) >/dev/null 2>&1 </dev/null &
     CP_EARLY=1; echo "CP_WIRELESS_AUTO=1: CarPlay iAP2 worker launched early" >>"$L"; stamp "wireless CarPlay launched early (background)"
   else echo "CP_WIRELESS_AUTO=1 ignored: CarPlay module is not in this build" >>"$L"; fi
 fi
