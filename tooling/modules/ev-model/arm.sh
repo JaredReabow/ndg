@@ -109,6 +109,11 @@ if [ -z "${EV_AA_CAPACITY_WH:-}" ]; then
   _c=$(sed -n 's/^AA_EV_CAP_WH=\([0-9]*\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1)
   [ "${_c:-0}" -gt 1000 ] 2>/dev/null && EV_AA_CAPACITY_WH=$_c && echo "  battery size from the hub setting AA_EV_CAP_WH=$_c Wh" >>"$L"
 fi
+# the same setting under Oldcustard's name, EV_AA_CAPACITY_WH= in the settings (used when AA_EV_CAP_WH gives no size)
+if [ -z "${EV_AA_CAPACITY_WH:-}" ]; then
+  _c=$(sed -n 's/^EV_AA_CAPACITY_WH=\([0-9]*\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1)
+  [ "${_c:-0}" -gt 1000 ] 2>/dev/null && EV_AA_CAPACITY_WH=$_c && echo "  battery size from the setting EV_AA_CAPACITY_WH=$_c Wh" >>"$L"
+fi
 {
   [ -n "${EV_AA_CAPACITY_WH:-}" ] && echo "EV_AA_CAPACITY_WH=$EV_AA_CAPACITY_WH"
   [ -n "${EV_AA_CURVE:-}" ]        && echo "EV_AA_CURVE=$EV_AA_CURVE"
