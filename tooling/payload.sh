@@ -38,7 +38,7 @@ ts(){ date +%H:%M:%S 2>/dev/null || cut -d. -f1 /proc/uptime; }
 if [ "${NDG_RT:-0}" != 1 ] && [ "${NDG_SWITCHED:-0}" != 1 ] && [ "${NDG_RECON_ONLY:-0}" != 1 ]; then
   # mkdir is atomic but the holder pid is written in a SEPARATE step: a duplicate that catches the lock dir in that window
   # reads an EMPTY pid and must WAIT, not treat it as stale and steal (that let two full bring-ups through; found and fixed
-  # in a community fork, reproduced 40/40 under load). ~5 s with no pid = the winner died -> steal.
+  # by beckershoff in his fork, ee1c3be, reproduced 40/40 under load). ~5 s with no pid = the winner died -> steal.
   NDG_PLUGLOCK=/tmp/.ndg_plug.lock; _w=0
   while ! mkdir "$NDG_PLUGLOCK" 2>/dev/null; do
     _hp=$(cat "$NDG_PLUGLOCK/pid" 2>/dev/null)
