@@ -453,6 +453,13 @@ if [ "$(setv AA_CLUSTER_TBT)" = 1 ] || [ "$_pc" = 1 ] || [ "$_pc" = 2 ]; then
   ( AA_NAV_WAIT=240 sh "$CODE/modules/aa-cluster-tbt/arm.sh" ) >/dev/null 2>&1 </dev/null &
   echo "AA_CLUSTER_TBT=$(setv AA_CLUSTER_TBT) AA_PRECOND=${_pc:-0}: launched in background (nav receiver -> AppProjection, CANService follower)" >>"$L"
 fi
+# AA_NAVI_MUTE=1: navi_mute.so -> AppNavi, so the factory nav's own cluster frames (free-drive lane strips, no-route arrows)
+# stop fighting ours while AA or CarPlay guides; it mutes only while CANService keeps /tmp/.ndg_navi_mute fresh, and
+# refuses any AppNavi build / car family it has no landmarks for (Oldcustard e9a83a9; 2D landmarks added here).
+if [ "$(setv AA_NAVI_MUTE)" = 1 ] && { [ "$(setv AA_CLUSTER_TBT)" = 1 ] || [ "$(setv CP_CLUSTER_TBT)" = 1 ]; }; then
+  ( NAVI_MUTE_WAIT=240 sh "$CODE/modules/aa-cluster-tbt/navi_mute.sh" ) >/dev/null 2>&1 </dev/null &
+  echo "AA_NAVI_MUTE=1: launched in background (navi_mute.so -> AppNavi)" >>"$L"
+fi
 # Profile (vehicle settings): applied ON COMMAND only (Profile page › Apply now), never at plug (2026-12-17).
 # Wireless AA hotspot password is staged before the early launch; manual starts still generate
 # their own fallback inside wireless.sh.
@@ -593,7 +600,8 @@ killp_needed && killp SetCANMicomRecv "micom.audio',eavesdrop"
 ( dbus-monitor --system "type='method_call',interface='com.lge.car.micom.audio',eavesdrop='true'" "type='signal',interface='com.lge.car.micom.audio'" 2>&1 |
   awk '{ getline u < "/proc/uptime"; close("/proc/uptime"); split(u, w, " "); print w[1] " " $0; fflush() }' >> "$OUT/hu_audio.log" ) </dev/null &
 set --; for m in $NDG_DBM; do set -- "$@" "type='method_call',interface='com.lge.car.micom.can',member='$m',eavesdrop='true'"; done
-# + the last 0x115 / 0x123 / 0x1E7 payload ANOTHER app asked MICOM to send -> /tmp/.ndg_hu_<id> (RAM):
+# + the last 0x115 / 0x123 / 0x1E7 (and route state 0x227 / 0x0C7, 3D-High 0x4CC / 0x640 / 0x4E8; TP lane strips 0x4E1 /
+#   0x680, first 8 payload bytes) payload ANOTHER app asked MICOM to send -> /tmp/.ndg_hu_<lo byte> (RAM):
 #   "<8 hex bytes> <sender> <uptime>". AppNavi keeps sending its own no-route 0x115 (type 08 = compass, on every heading
 #   change) and 0x1E7 while Android Auto guides, which overwrites our arrow until our next frame. CANService nav-follow reads
 #   these files and re-sends its current frame when another app's differs. Listen-only like the rest of this capture.
@@ -617,16 +625,21 @@ _hr=$(setv LOG_RAW); mkdir -p /tmp/.ndg_cantx_bus 2>/dev/null
     if (index(l, "member=SetCANMicomRecv") > 0){ nx = 1; tp = 0; tx = 0
       snd = substr(l, index(l, "sender=") + 7); sp = index(snd, " "); if (sp > 0) snd = substr(snd, 1, sp - 1)
       bf = "/tmp/.ndg_cantx_bus/" snd; if ((getline junk < bf) >= 0) nx = 2; close(bf) }
-    else if (index(l, "member=SetCANTPMicomRecv") > 0){ nx = 0; tp = 1; tx = 0 }
+    else if (index(l, "member=SetCANTPMicomRecv") > 0){ nx = 0; tp = 1; tx = 0; tpo = 0
+      snd = substr(l, index(l, "sender=") + 7); sp = index(snd, " "); if (sp > 0) snd = substr(snd, 1, sp - 1)
+      bf = "/tmp/.ndg_cantx_bus/" snd; if ((getline junk < bf) >= 0) tpo = 1; close(bf) }
     else if (l ~ /^(method |signal |error )/){ nx = 0; tp = 0; tx = 0 }
     else if (l ~ /[0-9a-f][0-9a-f] [0-9a-f][0-9a-f] [0-9a-f][0-9a-f]/){
       if (tx == 1) l = "      (text hidden)"
       else if (tp == 1){ tp = 0
+        if (tpo == 0 && $3 == "51" && (($1 == "04" && $2 == "e1") || ($1 == "06" && $2 == "80"))){   # lane strips (2D 0x4E1,
+          f = "/tmp/.ndg_hu_" $2; print $4 " " $5 " " $6 " " $7 " " $8 " " $9 " " $10 " " $11 " " snd " " up > f; close(f) }   # 3DH 0x680)
         if (ENVIRON["NDG_HR"] != "1" && (($1 == "04" && $2 == "9b") || ($1 == "06" && $2 == "e7"))){
           k = $1 " " $2 " " $3 " " $4; if ($4 == "f4") k = k " " $5
           l = "      " k " (text hidden; LOG_RAW=1 keeps it)"; tx = 1 } }
       else if (nx != 0){
-        if ($1 == "01" && $3 == "08" && ($2 == "15" || $2 == "23" || $2 == "e7")){
+        if ($3 == "08" && (($1 == "01" && ($2 == "15" || $2 == "23" || $2 == "e7")) || ($1 == "02" && $2 == "27") || ($1 == "00" && $2 == "c7") ||
+            ($1 == "04" && ($2 == "cc" || $2 == "e8")) || ($1 == "06" && $2 == "40"))){
           v = $4 " " $5 " " $6 " " $7 " " $8 " " $9 " " $10 " " $11 " " snd " " up
           if (nx == 1){ f = "/tmp/.ndg_hu_" $2; print v > f; close(f) }
           else if ($2 == "15"){ f = "/tmp/.ndg_hu_self"; print v > f; close(f) } }
