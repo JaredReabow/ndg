@@ -201,10 +201,14 @@ static uint16_t to3g(uint16_t id, const uint8_t c[8], uint8_t n[8]){
   switch (id){
   case 0x115:
     if (c[0]==0x08 || c[0]==0x02){ n[7]=0; return 0x4CC; }      /* idle/clear or route-active no-turn */
-    n[4]=c[5]; n[5]=c[4];                                        /* 3D-High 0x4CC: distance little-endian */
-    if (c[6]>>4){ n[3]=0xFF; n[6]=SWN(c[6]); n[7]=SWN(c[7]); }   /* km: unit in low nibble, tenths in high nibble */
-    else if (c[0]!=0x0D && c[0]!=0x1F && c[0]!=0x19){ n[3]=0xFF; n[6]=0xF0; n[7]=0; } /* far metres */
-    else { n[6]=0; n[7]=0; }                                     /* near metres (0x0D/0x1F/0x19) */
+    n[4]=c[5]; n[5]=c[4];                                        /* near 0x4CC: distance little-endian metres */
+    if (c[0]==0x0D || c[0]==0x1F || c[0]==0x19){ n[6]=0; n[7]=0; } /* NEAR: LE16 metres, direction kept (factory 0d: 0d dir LE16 00 00) */
+    else {   /* FAR: factory 0x4CC layout (hu_can_tx eavesdrop, fw 260128): TYPE 00 00 ff <m/100> 00 f1 <((m/10)%10)<<4>, no direction */
+      unsigned long m = (c[6]>>4) ? ((unsigned long)(((unsigned)c[4]<<8)|c[5]))*1000UL + (unsigned long)c[7]*100UL  /* classic km+tenth -> metres */
+                                  : (unsigned long)(((unsigned)c[4]<<8)|c[5]);                                      /* classic far metres (BE16) */
+      unsigned long h = m/100UL; if (h>255UL) h=255UL;
+      n[3]=0xFF; n[4]=(uint8_t)h; n[5]=0; n[6]=0xF1; n[7]=(uint8_t)(((m/10UL)%10UL)<<4);
+    }
     return 0x4CC;
   case 0x123: n[0]=c[1]; n[1]=c[0]; n[2]=SWN(c[2]); n[3]=(uint8_t)(((c[3]>>6)&3)|((c[3]&0x0F)<<4)); n[4]=c[5]; n[5]=c[4]; n[6]=SWN(c[6]); return 0x640;
   case 0x1E7: n[0]=SWN(c[0]); n[4]=c[5]; n[5]=c[4]; n[6]=(uint8_t)(((c[6]&3)<<6)|(((c[6]>>2)&3)<<4)|((c[6]>>4)&0x0F)); return 0x4E8;
