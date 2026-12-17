@@ -78,6 +78,7 @@ def load():
             m["keys_l"].append({"k": n, "d": d, "ch": ch, "c": c})
         m["forbid_l"] = [x.strip() for x in m.get("forbid", "").split(";") if x.strip()]
         m["debug"] = m.get("debug", "0").strip() == "1"
+        m["untested"] = m.get("untested", "0").strip() == "1"
         sp = [x.strip() for x in m.get("support", "try | try | try | not rated yet").split("|", 3)]
         if len(sp) != 4 or any(t not in TIERS for t in sp[:3]):
             sys.exit("MODULES.conf [module %s]: support = INSTER | NEWGUI | ECO3 | note, tiers %s" % (m["name"], "/".join(TIERS)))
@@ -262,8 +263,9 @@ def assemble(bid, dest, quiet=False):
     feats = " ".join(inc)
     gen = {}
     gen["ndg-build.conf"] = ("# written by tooling/builds/ndgbuild.py - which build this stick carries (payload.sh parses it, never executes it)\n"
-                             "NDG_BUILD=%s\nNDG_NAME=%s\nNDG_VER=%s\nNDG_DEBUG=%s\nNDG_FEATURES=%s\nNDG_DEBUG_MODULES=%s\n" % (bid, bc["name"], ver, bc.get("debug_labels", "0"), feats,
-                             " ".join(m["name"] for m in mods if m["name"] in incs and m["debug"])))
+                             "NDG_BUILD=%s\nNDG_NAME=%s\nNDG_VER=%s\nNDG_DEBUG=%s\nNDG_FEATURES=%s\nNDG_DEBUG_MODULES=%s\nNDG_UNTESTED_MODULES=%s\n" % (bid, bc["name"], ver, bc.get("debug_labels", "0"), feats,
+                             " ".join(m["name"] for m in mods if m["name"] in incs and m["debug"]),
+                             " ".join(m["name"] for m in mods if m["name"] in incs and m["untested"])))
     sl = ["# NDG settings (on the USB stick; read at every plug; the hub edits them). Effects are RAM-only.",
           "# KEY=digits per line, never executed. [choices] = values the hub offers. Generated from MODULES.conf for this build."]
     for m in mods:
@@ -457,7 +459,7 @@ def support_table(bid=None):
         if not m["builds_l"]:
             continue
         sp = m["support_l"]
-        L.append("| `%s` | %s | %s | %s | %s | %s |" % (m["name"], m["desc"], m.get("status", "–"), "🔧 Debug" if m["debug"] else "",
+        L.append("| `%s` | %s | %s | %s | %s | %s |" % (m["name"], m["desc"], m.get("status", "–"), "🔧 Debug" if m["debug"] else ("🧪 Untested" if m["untested"] else ""),
                  " | ".join(TIER_TXT[t] for t in sp[:3]), sp[3]))
     return "\n".join(L)
 

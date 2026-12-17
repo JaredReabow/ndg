@@ -1,5 +1,7 @@
-// Android Auto page: wireless Android Auto, display size (DPI), applying changes while a phone is connected, plus the
-// cards of the build's other Android Auto features (NdgSlot "aa"). Settings live on the stick (ndg-settings.conf, read at
+// Android Auto page: wireless Android Auto, Google Maps preconditioning (NdgSlot "aa-pre"), display size (DPI), applying
+// changes while a phone is connected (left column), plus the cards of the build's other Android Auto features (NdgSlot "aa",
+// right column: EV range, cluster turn-by-turn). Navigation priority and SSH on the hotspot live on the shared projection
+// page (NdgProjection.qml); the Battery page's power source in NDG Settings. Settings live on the stick (ndg-settings.conf, read at
 // every plug); their EFFECTS are RAM-only (reboot = factory).
 // A change = READ /tmp/.ndg_tap/aa/<KEY>_<value> (newest atime per key wins) + tap 62 (saves + applies what it can now).
 // Status: /tmp/.ndg_settings.conf (current settings), /tmp/.ndg_aa_status (the wireless start's last progress line),
@@ -14,7 +16,6 @@ Item {
     // ---- settings (optimistic local copy; refreshed from /tmp/.ndg_settings.conf) ----
     property var set: ({ AA_WIRELESS_AUTO: 0, AA_DPI: 240 })
     property string aaStatus: ""
-    property var nf: ({})                // /tmp/.ndg_navfocus.json (the helper's navigation-priority state; absent = stock)
     property string pending: ""
     function km(m) { return m < 0 ? "--" : (m > 900 ? (m / 1000).toFixed(1) + " km" : m + " m") }
     function strip(s) { return String(s).replace(/^\S+ /, "") }           // drop the leading HH:MM:SS
@@ -53,11 +54,10 @@ Item {
         readFile("/tmp/.ndg_settings.conf", function(t) {
             if (t === "" || pg.pending !== "") return
             var s = {}, l = t.split("\n")
-            for (var i = 0; i < l.length; i++) { var m = l[i].match(/^((?:AA|BAT)_[A-Z_]+|LOG_RAW)=(\d+)/); if (m) s[m[1]] = Number(m[2]) }   // BAT_PSRC: card in slot aa
+            for (var i = 0; i < l.length; i++) { var m = l[i].match(/^(AA_[A-Z_]+|LOG_RAW)=(\d+)/); if (m) s[m[1]] = Number(m[2]) }
             if (s.AA_DPI !== undefined) pg.set = s
         })
         readFile("/tmp/.ndg_aa_status", function(t) { pg.aaStatus = t.replace(/\s+$/, "") })
-        readFile("/tmp/.ndg_navfocus.json", function(t) { try { pg.nf = t ? JSON.parse(t) : ({}) } catch (e) { pg.nf = ({}) } })
         readFile("/tmp/.ndg_aa_session", function(t) {
             var p = String(t).trim().split(/\s+/)
             pg.sess = (p.length >= 3 && /^(wired|wireless|none)$/.test(p[0]))
@@ -94,8 +94,8 @@ Item {
     property bool startEnabled: !pg.noWifi && wl !== "connected" && wl !== "stopping" && (!wlRunning || canRestart)
     function chip(c) { return c ? "#2E7D3E" : "#2B2D33" }
 
-    // ---- layout: left column = the phone link (wireless, display size, applying changes); right column = the
-    // features (slot "aa": turn-by-turn + Maps preconditioning, EV model, SSH on the hotspot), visible without scrolling ----
+    // ---- layout: left column = the phone link (wireless), Maps preconditioning (slot "aa-pre"), display size, applying
+    // changes; right column = the features (slot "aa": EV range, cluster turn-by-turn) ----
     property real cw: (pg.width - 14 - 12) / 2          // 14 px right margin for the scrollbar
     property real cx2: cw + 12
     property int ch: 280
@@ -134,10 +134,13 @@ Item {
                     Text { width: parent.width; elide: Text.ElideRight; color: "#B08A4A"; font.family: "HKMC_FONT_R"; font.pixelSize: 14; text: modelData.n } }
                 NdgToggle { x: parent.width - 86; y: 0; on: (pg.set[modelData.k] || 0) === 1; onToggled: pg.pick(modelData.k, on ? 0 : 1) } } }
         // the shared hotspot settings (channel, hide-name) now live on their own page (common to AA + CarPlay)
-        Rectangle { visible: !pg.noWifi; x: 0; y: 278; width: 280; height: 44; radius: 22; color: aaProjMa.pressed ? "#243042" : "#1B2430"; border.color: "#3C5574"
-            Text { anchors.centerIn: parent; text: "Wireless projection settings  ›"; color: "#CFE0F2"; font.family: "HKMC_FONT_R"; font.pixelSize: 18 }
+        Rectangle { x: 0; y: pg.noWifi ? 184 : 278; width: 340; height: 44; radius: 22; color: aaProjMa.pressed ? "#243042" : "#1B2430"; border.color: "#3C5574"
+            Text { anchors.centerIn: parent; text: "Projection settings (hotspot, nav priority)  ›"; color: "#CFE0F2"; font.family: "HKMC_FONT_R"; font.pixelSize: 18 }
             MouseArea { id: aaProjMa; anchors.fill: parent; onClicked: if (pg.hub) pg.hub.page = "NdgProjection.qml" } }
     }
+
+    // ---------------- Google Maps -> battery preconditioning (its module's card, before the display size) ----------------
+    NdgSlot { slot: "aa-pre"; spacing: 12 }
 
     // ---------------- display size ----------------
     NdgCard {
@@ -175,23 +178,6 @@ Item {
                     onToggled: pg.pick("AA_AUTO_RECONNECT", on ? 0 : 1) }
         Text { x: 0; y: 50; width: parent.width - 10; wrapMode: Text.WordWrap; maximumLineCount: 4; elide: Text.ElideRight; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 17
                text: "On: switching a feature on while a phone is connected restarts Android Auto (screen blanks ~10 s) so it takes effect now. Off: it applies at the next connection." }
-    }
-    // ---------------- navigation priority (AA_NAV_FOCUS) ----------------
-    NdgCard {
-        width: pg.cw; height: pg.ch; title: "Navigation priority"; note: "car navigation vs Android Auto"
-        help: "Factory: only one navigation guides at a time - starting the car's navigation stops Google Maps guidance, and starting Maps cancels the car's route. Android Auto wins: the car's navigation no longer stops Maps (Maps starting still cancels the car's route). Both: neither stops the other. Car wins: while the car's navigation guides, Maps is refused. RAM-only patch of the projection app's two focus handlers, applies at once. While the car's navigation guides it owns the cluster: the Android Auto cluster arrows and the Maps preconditioning pause (no clear) and resume when it stops."
-        Row { x: 0; y: 0; spacing: 10
-            Repeater {
-                model: [ { v: 0, t: "Factory", d: "last one wins" }, { v: 1, t: "AA wins", d: "car can't stop Maps" },
-                         { v: 2, t: "Both", d: "neither stops" }, { v: 3, t: "Car wins", d: "Maps refused" } ]
-                Rectangle { width: (pg.cw - 36 - 30) / 4; height: 92; radius: 14; color: pg.chip((pg.set.AA_NAV_FOCUS || 0) === modelData.v); border.color: (pg.set.AA_NAV_FOCUS || 0) === modelData.v ? "#4CAF62" : "#43464D"
-                    Text { x: 12; y: 12; width: parent.width - 16; elide: Text.ElideRight; color: "#F4F5F6"; font.family: "HKMC_FONT_B"; font.pixelSize: 21; text: modelData.t }
-                    Text { x: 12; y: 52; width: parent.width - 16; elide: Text.ElideRight; color: "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: 14; text: modelData.d }
-                    MouseArea { anchors.fill: parent; onClicked: pg.pick("AA_NAV_FOCUS", modelData.v) } } } }
-        Text { x: 0; y: 110; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 16
-               text: (pg.set.AA_NAV_FOCUS || 0) === 0 ? "Factory behaviour: nothing patched."
-                     : pg.nf.mode === undefined ? "Applied when the Android Auto helper loads (plug, settings or a projection restart). Experimental: not yet tried on the car."
-                     : "Active. Now guiding: " + (pg.nf.native === 1 ? "the car's navigation" : pg.nf.owner === 111 ? "Android Auto" : "nobody") + (pg.nf.phone === 1 ? " · Maps holds navigation focus" : "") + ". Experimental: not yet tried on the car." }
     }
     }   // Grid
     // the cards of the build's other Android Auto features (one file each, listed per build)

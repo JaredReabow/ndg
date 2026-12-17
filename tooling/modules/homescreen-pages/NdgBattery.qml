@@ -31,14 +31,17 @@ Item {
     function niceStep(r) { var raw = Math.max(r, 0.001) / 4, p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), m = raw / p
                            return (m <= 1 ? 1 : (m <= 2 ? 2 : (m <= 2.5 ? 2.5 : (m <= 5 ? 5 : 10)))) * p }
     // charging / regen colour for the part of the power graph below 0 kW (Battery and Motor views)
-    property color negColor: "#B48CFF"
-    property color negFill: "#2EB48CFF"
+    // plain strings, never a QML color: the car's Qt 5.4 Canvas took a color OBJECT for strokeStyle without updating the
+    // style it compares string assignments against, so the next "#5BD17A" was skipped as "unchanged" and the line stayed
+    // violet after regen ended. Every canvas style here is a string.
+    property string negColor: "#B48CFF"
+    property string negFill: "rgba(180,140,255,0.18)"
     function axisLabel(v) { return Math.abs(v - Math.round(v)) < 1e-6 ? Math.round(v).toFixed(0) : v.toFixed(1) }
     property bool viewPicked: false         // the user tapped a view: stop auto-switching
     property var chg: ({})                  // /tmp/.ndg_chg.json
     // (round 3): gauge + sparkline source, Battery (pack V x A, default) | Motor (motor / regen). The choice is kept in
     // hub.prefs when the hub offers it (survives page switches), else only while this page is open.
-    // Default = the stick setting BAT_PSRC (AA page › Battery page power): 0 auto = pack, else the motor with a clear
+    // Default = the stick setting BAT_PSRC (NDG Settings › Battery page power): 0 auto = pack, else the motor with a clear
     // "motor only" label; 1 = pack only (no fallback: "--" when the car gives no pack values); 2 = motor.
     property string psrc: (hub && hub.prefs && hub.prefs.batPsrc) ? hub.prefs.batPsrc : ((hub && hub.batPsrc === 2) ? "motor" : "battery")
     property bool packOnly: !!(hub && hub.batPsrc === 1)

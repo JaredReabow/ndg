@@ -6,7 +6,7 @@ Item {
     property var pg: null
     property var hub: null
     width: pg ? pg.cw : 400
-    height: pg ? pg.ch : 280
+    height: (pg ? pg.ch : 280) + sizeH      // = the card's own height (was pg.ch: the slot placed the next card over its bottom)
     property string evStatus: ""
     property int evSent: 0
     property string capSrc: ""              // the shim's own log: "capacity N Wh (source)", "charging curve SENT / NOT sent"
@@ -74,7 +74,7 @@ Item {
     Timer { interval: 6000; running: true; repeat: true; triggeredOnStart: true; onTriggered: cc.refreshEv() }
     // ---------------- EV model ----------------
     NdgCard {
-        width: cc.pg ? cc.pg.cw : 400; height: cc.pg.ch + cc.sizeH; title: "EV range in Google Maps"; note: "battery + charging model"
+        width: cc.pg ? cc.pg.cw : 400; height: cc.height; title: "EV range in Google Maps"; note: "battery + charging model"
         accent: cc.evSent > 0
         help: "Sends Google Maps an energy model of the car (sensor 23): current charge, battery size and, where we have one, the charging curve, so Maps can plan charging stops and show arrival charge. The battery size comes from your setting, else the car's own battery-management message when it can be read, else NDG's car data (ev-model/cars.json). The size picks the variant (for example Inster 42 or 49 kWh): each has its own curve, weight and motor. Variant shows which one and why; unverified = from published specs, not checked on a car. A size no variant fits gets no curve, and Maps shows the charge time as unknown. Curves can be added or fixed by a pull request with a published source (ev-model README). It is offered when the phone connects."
         Text { x: 0; y: 0; width: parent.width - 100; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 21; text: "Send battery + charging model to Maps" }

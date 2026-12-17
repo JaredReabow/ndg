@@ -147,6 +147,10 @@ grep -E '^[A-Z][A-Z0-9_]{1,40}=[0-9]+' "$SETC" 2>/dev/null | sed 's/[^A-Z_0-9=].
 grep -E '^[A-Z][A-Z0-9_]{1,40}=[0-9]+' "$CODE/ndg-settings.default.conf" 2>/dev/null | sed 's/[^A-Z_0-9=].*//' |
   awk -F= 'FILENAME != "-" { h[$1] = 1; next } !($1 in h) { h[$1] = 1; print }' /tmp/.ndg_settings.conf - > /tmp/.ndg_settings.add 2>/dev/null &&
   cat /tmp/.ndg_settings.add >> /tmp/.ndg_settings.conf; rm -f /tmp/.ndg_settings.add
+# >>> mod:aa-cluster-tbt
+# Maps preconditioning stopped for this route before a re-plug (aa-cluster-tbt/_pcstop.sh): keep its RAM-only override
+[ -f /tmp/.ndg_pc_maps_stop ] && sed 's/^AA_PRECOND=[0-9]*/AA_PRECOND=0/' /tmp/.ndg_settings.conf > /tmp/.ndg_settings.pcs 2>/dev/null && mv -f /tmp/.ndg_settings.pcs /tmp/.ndg_settings.conf
+# <<< mod:aa-cluster-tbt
 # the first KEY= line's leading digits; the shell's own read (setv runs ~40x at plug: was sed + head each time)
 setv(){ while IFS='=' read -r _sk _sv; do [ "$_sk" = "$1" ] && { echo "${_sv%%[!0-9]*}"; return 0; }; done 2>/dev/null < /tmp/.ndg_settings.conf; }
 # PRIVACY (tooling/docs/PRIVACY.md): identifiers are scrubbed while they are written (ndg_scrub, one awk per stream);
@@ -156,6 +160,8 @@ echo "privacy: $(ndg_raw && echo "LOG_RAW=1 - identifiers kept RAW in this plug'
 # DEVELOPER TOOLS (one build): modules marked `debug = 1` in MODULES.conf ship in the build but stay hidden in the
 # hub and skip their plug-time actions unless DEBUG_TOOLS=1 (NDG Settings › Developer tools).
 NDG_DEBUG_MODULES=$(sed -n 's/^NDG_DEBUG_MODULES=\([a-z0-9 -]*\)$/\1/p' "$BCF" 2>/dev/null | head -n 1)
+# MODULES.conf `untested = 1`: hidden in the hub unless TRY_UNTESTED=1 (NDG Settings › Untested features)
+NDG_UNTESTED_MODULES=$(sed -n 's/^NDG_UNTESTED_MODULES=\([a-z0-9 -]*\)$/\1/p' "$BCF" 2>/dev/null | head -n 1)
 DBG=$(setv DEBUG_TOOLS); DBG=${DBG:-0}; dbg(){ [ "$DBG" = 1 ]; }
 echo "developer tools: $(dbg && echo ON || echo off) (${NDG_DEBUG_MODULES:-none})" >>"$L"
 # the hub's choices ("KEY=v  # [0,1] ..." / "[120-320/10]" in the defaults file) -> "KEY spec" lines, for the tap channel
@@ -400,7 +406,8 @@ EVOK=$(sed -n 's/^EV_MODEL_OK=\([01]\)$/\1/p' /tmp/.ndg_car.conf 2>/dev/null | t
 # /tmp/.ndg_build.json: the hub hides what this build/car does not have (format: tooling/modules/MODULES.conf header)
 _fj=""; for _f in $NDG_FEATURES; do case " $_drop " in *" $_f "*) continue;; esac; _fj="${_fj:+$_fj,}\"$_f\""; done
 _dj=""; for _f in $NDG_DEBUG_MODULES; do _dj="${_dj:+$_dj,}\"$_f\""; done
-printf '{"build":"%s","name":"%s","ver":"%s","debug":%s,"features":[%s],"dbgmods":[%s],"car":"%s","inster":%s}\n' "$NDG_BUILD" "$NDG_NAME" "$NDG_VER" "$NDG_DEBUG" "$_fj" "$_dj" "$_ct" "$INSTER" > /tmp/.ndg_build.json.tmp && mv -f /tmp/.ndg_build.json.tmp /tmp/.ndg_build.json
+_uj=""; for _f in $NDG_UNTESTED_MODULES; do _uj="${_uj:+$_uj,}\"$_f\""; done
+printf '{"build":"%s","name":"%s","ver":"%s","debug":%s,"features":[%s],"dbgmods":[%s],"untmods":[%s],"car":"%s","inster":%s}\n' "$NDG_BUILD" "$NDG_NAME" "$NDG_VER" "$NDG_DEBUG" "$_fj" "$_dj" "$_uj" "$_ct" "$INSTER" > /tmp/.ndg_build.json.tmp && mv -f /tmp/.ndg_build.json.tmp /tmp/.ndg_build.json
 stamp "car identity + build json written"
 [ -f "$CODE/modules/core/switch-build.sh" ] && sh "$CODE/modules/core/switch-build.sh" status >>"$L" 2>&1   # builds on this stick -> /tmp/.ndg_builds.json
 echo "$HERE/recordings" > /tmp/.ndg_rec_dir   # recordings/can|screen/<ts>/
@@ -446,13 +453,7 @@ if [ "$(setv AA_CLUSTER_TBT)" = 1 ] || [ "$_pc" = 1 ] || [ "$_pc" = 2 ]; then
   ( AA_NAV_WAIT=240 sh "$CODE/modules/aa-cluster-tbt/arm.sh" ) >/dev/null 2>&1 </dev/null &
   echo "AA_CLUSTER_TBT=$(setv AA_CLUSTER_TBT) AA_PRECOND=${_pc:-0}: launched in background (nav receiver -> AppProjection, CANService follower)" >>"$L"
 fi
-# Auto-apply profile (vehicle settings the car turns on at start): re-apply the user's choice at plug. Only runs if the
-# user set at least one override; while the USM write is gated off it just logs what it would send and sends nothing.
-if [ "$(setv PROFILE_DAW)" != 0 ] || [ "$(setv PROFILE_SLW)" != 0 ]; then
-  ( sh "$CODE/modules/profile/apply.sh" ) >/dev/null 2>&1 </dev/null &
-  echo "profile: PROFILE_DAW=$(setv PROFILE_DAW) PROFILE_SLW=$(setv PROFILE_SLW): apply queued at plug (USM transmit gated off: logs intended changes, sends nothing)" >>"$L"
-  stamp "profile apply queued"
-fi
+# Profile (vehicle settings): applied ON COMMAND only (Profile page › Apply now), never at plug (2026-12-17).
 # Wireless AA hotspot password is staged before the early launch; manual starts still generate
 # their own fallback inside wireless.sh.
 # session watcher (wired / wireless / none -> /tmp/.ndg_aa_session) for the Android Auto page and re-arming
@@ -495,8 +496,14 @@ if [ "$HUB" = 1 ]; then
       *-*/*) v=${ch%%-*}; r=${ch#*-}; hi=${r%/*}; st=${r#*/}; while [ "$v" -le "$hi" ]; do echo p > "$TAPDIR/aa/${k}_$v"; v=$((v+st)); done;;
       *) _IFS=$IFS; IFS=,; for v in $ch; do echo p > "$TAPDIR/aa/${k}_$v"; done; IFS=$_IFS;; esac; done < /tmp/.ndg_choices
   # mark the current value of each key: a READ moves its atime (the shell's own read, no cat/sed per key)
+  _seed=/tmp/.ndg_settings.conf
+  # >>> mod:aa-cluster-tbt
+  # Maps preconditioning stopped for this route: seed the stick's AA_PRECOND, not the RAM override (a 0 there would read as a pick)
+  _pcr=$(sed -n 's/^PC=\([0-9]*\).*/\1/p' /tmp/.ndg_pc_maps_stop 2>/dev/null | head -n 1)
+  [ -n "$_pcr" ] && sed "s/^AA_PRECOND=[0-9]*/AA_PRECOND=$_pcr/" /tmp/.ndg_settings.conf > /tmp/.ndg_settings.seed 2>/dev/null && _seed=/tmp/.ndg_settings.seed
+  # <<< mod:aa-cluster-tbt
   sleep 1; _seen=" "; while IFS='=' read -r k v; do case "$_seen" in *" $k "*) continue;; esac; _seen="$_seen$k "   # first line wins (= setv)
-    v=${v%%[!0-9]*}; [ -f "$TAPDIR/aa/${k}_$v" ] && read -r _x < "$TAPDIR/aa/${k}_$v"; done < /tmp/.ndg_settings.conf
+    v=${v%%[!0-9]*}; [ -f "$TAPDIR/aa/${k}_$v" ] && read -r _x < "$TAPDIR/aa/${k}_$v"; done < "$_seed"; rm -f /tmp/.ndg_settings.seed
   echo "tap channel: $TAPDIR ($(grep " $TAPDIR " /proc/mounts | cut -d' ' -f4)) files=$(ls "$TAPDIR" | wc -l) choices=$(ls "$TAPDIR/aa" | wc -l)" >>"$L"
   : > /tmp/.ndg_ui.json
   JSON=/tmp/.ndg_ui.json PAYDIR="$CODE/payloads" MODDIR="$CODE/modules" TAPDIR="$TAPDIR" RUNLOGDIR="$OUT" sh "$CODE/ndg_runner.sh" >>"$OUT/runner.log" 2>&1 </dev/null &

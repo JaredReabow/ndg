@@ -2,7 +2,8 @@
 # MENU-HIDE: 1
 # MENU-TITLE: Profile: apply vehicle-settings profile
 # MENU-DESC: Applies the user's "profile" of vehicle settings (e.g. Driver Attention Warning off, Speed-limit warning
-#   off) at plug and from the hub. Each setting is tri-state: LEAVE (do not change - the default), force OFF, force ON.
+#   off) ON COMMAND: the Profile page's Apply now (never at plug or on a settings change). Each setting is tri-state:
+#   LEAVE (do not change - the default), OFF, ON.
 #
 # SAFETY GATE (read features/profile/README.md + USM-DAW-SPEEDLIMIT-RE.md): turning DAW / speed-limit warning off means
 # sending a vendor USM frame via MICOM SetCANMicomRecv (new CAN IDs 0x065/0x06B, a SAFETY-relevant write OUTSIDE the

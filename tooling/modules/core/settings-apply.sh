@@ -10,17 +10,30 @@ CONF="$USB_ROOT/ndg-settings.conf"; RAMC=/tmp/.ndg_settings.conf; PD=/tmp/.ndg_t
 newest(){ _b=-1; _v=""; for f in "$PD"/"$1"_*; do [ -f "$f" ] || continue; _a=$(stat -c %X "$f" 2>/dev/null || echo 0)
   [ "$_a" -gt "$_b" ] 2>/dev/null && { _b=$_a; _v=${f##*/$1_}; }; done; printf '%s' "$_v" | tr -cd '0-9'; }   # newest atime
 get(){ sed -n "s/^$1=\([0-9]*\).*/\1/p" "$RAMC" 2>/dev/null | head -n 1; }
-get(){ sed -n "s/^$1=\([0-9]*\).*/\1/p" "$RAMC" 2>/dev/null | head -n 1; }
+PCS_REAL=""
+# >>> mod:aa-cluster-tbt
+# Maps preconditioning stopped for this route (aa-cluster-tbt/_pcstop.sh): the RAM settings hold AA_PRECOND=0 (the relay's
+# cancel), the stick keeps the real value. Everything below works with the real value; the override is put back after the save.
+PCS_SH="$NDG_MODS/aa-cluster-tbt/_pcstop.sh"; [ -f "$PCS_SH" ] && . "$PCS_SH" && pcs_active && PCS_REAL=$(pcs_real)
+# <<< mod:aa-cluster-tbt
 OLD_DPI=$(get AA_DPI); OLD_NS=$(get AA_NOTICE_SKIP); OLD_AO=$(get AA_AUTO_OPEN); OLD_NF=$(get AA_NAV_FOCUS)
 OLD_EV=$(get AA_EV_MODEL); OLD_EVCAP=$(get AA_EV_CAP_WH)
 OLD_TBT=$(get AA_CLUSTER_TBT); OLD_PC=$(get AA_PRECOND); OLD_RICH=$(get AA_NAV_RICH)
-OLD_PDAW=$(get PROFILE_DAW); OLD_PSLW=$(get PROFILE_SLW)
+[ -n "$PCS_REAL" ] && OLD_PC=$PCS_REAL
 # every KEY=digits already in the settings is kept (future keys too); keys with a choice file take the newest pick.
 # Comments in the stick file are not preserved (it is rewritten as KEY=value lines).
 KEYS=$( { sed -n 's/^\([A-Z][A-Z0-9_]*\)=[0-9]*.*/\1/p' "$RAMC" 2>/dev/null; ls "$PD" 2>/dev/null | sed -n 's/^\([A-Z][A-Z0-9_]*\)_[0-9]*$/\1/p'; } | sort -u )
 { echo "# NDG settings - written by the hub $(date '+%Y-%m-%d %H:%M' 2>/dev/null). KEY=digits only."
-  for k in $KEYS; do v=$(newest $k); [ -n "$v" ] || v=$(get $k); [ -n "$v" ] && echo "$k=$v"; done; } > "$RAMC.tmp" && mv -f "$RAMC.tmp" "$RAMC"
-cp "$RAMC" "$CONF" 2>>"$L" && sync; echo "saved:" >>"$L"; cat "$RAMC" >>"$L"
+  for k in $KEYS; do v=$(newest $k); [ -z "$v" ] && [ "$k" = AA_PRECOND ] && v=$PCS_REAL; [ -n "$v" ] || v=$(get $k); [ -n "$v" ] && echo "$k=$v"; done; } > "$RAMC.tmp" && {
+  cp "$RAMC.tmp" "$CONF" 2>>"$L" && sync; echo "saved:" >>"$L"; cat "$RAMC.tmp" >>"$L"
+  # >>> mod:aa-cluster-tbt
+  # a stopped Maps preconditioning: a NEW pick of AA_PRECOND ends the stop; otherwise RAM keeps the override (0)
+  if [ -n "$PCS_REAL" ]; then _npc=$(sed -n 's/^AA_PRECOND=\([0-9]*\).*/\1/p' "$RAMC.tmp" | head -n 1)
+    if [ "$_npc" != "$PCS_REAL" ]; then rm -f "$PCS_MARK"; PCS_REAL=""; echo "Maps preconditioning: AA_PRECOND picked ($_npc): the stop for this route is over" >>"$L"
+    else sed "s/^AA_PRECOND=[0-9]*/AA_PRECOND=0/" "$RAMC.tmp" > "$RAMC.pcs" && mv -f "$RAMC.pcs" "$RAMC.tmp"
+      echo "Maps preconditioning: still stopped for this route (RAM AA_PRECOND=0, stick $PCS_REAL)" >>"$L"; fi; fi
+  # <<< mod:aa-cluster-tbt
+  mv -f "$RAMC.tmp" "$RAMC"; }
 # TRY_UNTESTED may have changed: recompute this car's support tiers (RUN_* / EV_MODEL_OK in ndg_car.conf, the hub's json)
 [ -f "$NDG_MODS/core/_support.sh" ] && sh "$NDG_MODS/core/_support.sh" >>"$L" 2>&1
 DPI=$(get AA_DPI)
@@ -29,7 +42,7 @@ DPI=$(get AA_DPI)
 . "$NDG_MODS/android-auto/_aa_rearm.sh"
 NEWAA=0; { [ -n "$OLD_DPI" ] && [ "$DPI" != "$OLD_DPI" ]; } && NEWAA=1
 EV=$(get AA_EV_MODEL); { [ "$EV" = 1 ] && [ "$OLD_EV" != 1 ] && aa_ev_ok; } && NEWAA=1
-TBT=$(get AA_CLUSTER_TBT); PC=$(get AA_PRECOND)
+TBT=$(get AA_CLUSTER_TBT); PC=$(get AA_PRECOND); [ -n "$PCS_REAL" ] && PC=$PCS_REAL
 want(){ [ "$1" = 1 ] || [ "$2" = 1 ] || [ "$2" = 2 ]; }
 W_OLD=0; want "$OLD_TBT" "$OLD_PC" && W_OLD=1; W_NEW=0; want "$TBT" "$PC" && W_NEW=1
 [ "$W_NEW" = 1 ] && [ "$W_OLD" = 0 ] && NEWAA=1
@@ -85,9 +98,5 @@ fi
 _cpw=$(cat /tmp/.ndg_carplay.pid 2>/dev/null)
 if [ "$(get CP_CLUSTER_TBT)" = 1 ] && [ -n "$_cpw" ] && [ -d "/proc/$_cpw" ] && [ -f "$NDG_MODS/aa-cluster-tbt/follow.sh" ]; then
   ( sh "$NDG_MODS/aa-cluster-tbt/follow.sh" start ) >/dev/null 2>&1 </dev/null & echo "CarPlay -> cluster: CP_CLUSTER_TBT=1 TRY_UNTESTED=$(get TRY_UNTESTED) (follower ensured)" >>"$L"; fi
-# Auto-apply profile changed in the hub: re-run apply (reads the new PROFILE_* choices; while gated it logs what it would
-# send and sends nothing). Runs even when turned back to "leave" so the log reflects the current intent.
-PDAW=$(get PROFILE_DAW); PSLW=$(get PROFILE_SLW)
-if [ "$PDAW" != "$OLD_PDAW" ] || [ "$PSLW" != "$OLD_PSLW" ]; then
-  ( sh "$NDG_MODS/profile/apply.sh" ) >/dev/null 2>&1 </dev/null & echo "profile: PROFILE_DAW=$PDAW PROFILE_SLW=$PSLW (apply queued; USM transmit gated off -> nothing sent to the car)" >>"$L"; fi
+# Profile (PROFILE_*): saved only; applied on command (Profile page › Apply now = tap profile.apply), never on a change here.
 sync; exit 0

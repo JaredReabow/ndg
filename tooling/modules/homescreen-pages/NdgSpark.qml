@@ -17,7 +17,7 @@ Item {
             if (lo > hi) return
             if (hi - lo < 1e-9) { hi += 1; lo -= 1 }
             var W = width, H = height
-            c.strokeStyle = sp.line; c.lineWidth = 2; c.beginPath(); var st = false
+            c.strokeStyle = String(sp.line); c.lineWidth = 2; c.beginPath(); var st = false
             for (var j = 0; j < n; j++) {
                 if (v[j] === null || isNaN(v[j])) { st = false; continue }
                 var x = j / (n - 1) * W, y = H - (v[j] - lo) / (hi - lo) * H

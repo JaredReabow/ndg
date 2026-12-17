@@ -76,11 +76,11 @@ Item {
     NdgCard {
         x: pg.width / 2 + 6; y: 52; width: pg.width / 2 - 6; height: 330
         title: "Shared hotspot"; note: "same SSID, key and channel as Android Auto"
-        help: "Wireless CarPlay and wireless Android Auto share ONE 5 GHz hotspot (InsterAA): one per-stick WPA2 key, one channel, one name. The hotspot runs only while a projection is using it. The settings for it (channel, hide-name) are on the Wireless projection page, because they are common to both."
+        help: "Wireless CarPlay and wireless Android Auto share ONE 5 GHz hotspot (InsterAA): one per-stick WPA2 key, one channel, one name. The hotspot runs only while a projection is using it. The settings for it (channel, hide-name) are on the Projection settings page, because they are common to both."
         Text { x: 0; y: 6; width: parent.width - 20; wrapMode: Text.WordWrap; color: "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: 18
                text: "Android Auto and CarPlay use the same hotspot. The shared settings (5 GHz channel, hide-name) live on their own page so neither menu hides them." }
         Rectangle { x: 0; y: 92; width: 280; height: 50; radius: 25; color: openMa.pressed ? "#243042" : "#1B2430"; border.color: "#3C5574"
-            Text { anchors.centerIn: parent; text: "Wireless projection settings  ›"; color: "#CFE0F2"; font.family: "HKMC_FONT_R"; font.pixelSize: 19 }
+            Text { anchors.centerIn: parent; text: "Projection settings  ›"; color: "#CFE0F2"; font.family: "HKMC_FONT_R"; font.pixelSize: 19 }
             MouseArea { id: openMa; anchors.fill: parent; onClicked: if (pg.hub) pg.hub.page = "NdgProjection.qml" } }
         Text { x: 0; y: 162; width: parent.width - 10; height: 120; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 16
                text: "While either wireless projection owns the hotspot, the head unit's normal Wi-Fi connection is off. The phone receives the current hotspot credentials over Bluetooth, so you never type the key." }

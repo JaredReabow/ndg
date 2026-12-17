@@ -1,0 +1,65 @@
+# NDG: open engineering (reverse engineering needed)
+
+## Profile: Driver Attention Warning (DAW) and Speed-limit warning
+
+The Profile page (module `profile`, untested; applied on command only) can save Leave / Off / On for both, but:
+
+- **Read-back (what the car has now):** not decoded.
+  - DAW: the vendor signal `0x53E CF_Lkas_Daw_USM` exists in the CAN DB, but on the Inster it did not follow the setting in
+    the settings-actuation capture. Find the real echo: diff recordings taken while toggling DAW in the car's own settings
+    menu (Driving assistance › Driver attention warning), like the existing `USM echo:` signals on 0x17B / 0x17D / 0x1D4 / 0x134.
+  - Speed-limit warning: no read-back at all yet. Same method (toggle Off / Warning / Assist, note the times, diff).
+  - If no recording toggles them with timestamps, a new capture is needed: CAN recording on, toggle each one several times
+    parked, write down the times.
+- **Write (switching them):** gated off (`PROFILE_USM_SEND=0` in `modules/profile/apply.sh`). Speed-limit frame
+  `0x06B [80 20 08 .. d7]` is capture-confirmed; the DAW frame `0x065` is static RE only. Needs a capture of the head unit's
+  own toggle, then maintainer approval and an allowlist entry in the CAN sender (`modules/can-tx/ndg_cantx.c`).
+
+Findings 2026-12-17 (existing recordings):
+- The settings-actuation capture is the only one that has the head unit sending 0x065 / 0x06B (AppSetup asks the MICOM).
+  0x06B d7 bits 6:5 confirmed (Warning 0x40, Off 0x20, Assist 0x60). Real 0x065 presses use d1 bits 1:0, d2 bits 3:2,
+  d6 and d7: **the d1 bits 4:2 layout in `profile/apply.sh` is never seen, probably wrong.**
+- No bus byte answers the three speed-limit changes: its echo is likely not on the buses we record.
+- DAW echo: weak candidates only (0x126 B1 bits 7:6, 0x17D B6 & 3, 0x53E B4 bits 3:2); each also flips without a request.
+- The lost `USM echo:` labels survive as strings in next's prebuilt `ndg_canrx`: recover them into `candb_ours.tsv`.
+- **Timestamp bug:** `hu_can_tx.log` lines can be ~35 s late (the `while read` + `/proc/uptime` stamping loop in
+  `payload.sh` falls behind on busy plugs). Fix before the next capture: stamp in the reader process, or write HU-TX markers
+  into the CAN recording from `ndg_canrx`.
+- Capture that settles it: parked, recording on, each item toggled 4 times ~10 s apart, times noted (or spoken on a screen
+  recording).
+
+## Steering-wheel trigger for "apply profile"
+
+Goal: run Profile › Apply from the wheel. A long press of the **star (★) key** opens the head unit's "custom button" settings
+(the shortcut the star key runs); hook that instead of (or as) the shortcut.
+
+- Find how the head unit receives wheel keys (CAN frame from the clock spring / MICOM key event, then which app handles
+  the star key and its long press). Ghidra: the app that opens the custom-button menu on a long press, and the key code.
+- Then: an NDG listener (receive-only) that sees star long-press, or a custom-button target we can register, and taps
+  `profile.apply`.
+
+Findings 2026-12-17:
+- Wheel keys reach the apps as the MICOM D-Bus signal `NotifyKeySWRCEvent(ay)` (also `NotifyKEYPressCounterEvent`): a
+  receive-only hook can use the same eavesdrop as the `hu_can_tx` tap. AppSetup owns the custom button
+  (`customKey()`, persistence key `APP_SETTING_SWRC_CUSTOM_KEY`); ApplicationManager's `UserInputHandler` dispatches keys.
+- Nothing on CAN identified as the star key. can0 0x05B B0 looks like a key event (code, then 0F idle ~0.2 s later): unknown.
+- **`candb_ours.tsv` correction:** can0 0x0BF B0 is the volume knob (FF idle; 01-03 up 1-3 steps, 80-82 down), not a
+  precond pulse. 0x0B2 is probably the second (tune) knob, same encoding.
+- Capture that settles it: `dbus-monitor` on the MICOM signals with CAN recording on; star short x5, long x3 (until the
+  menu opens), then volume and mode as references, ~5 s apart, times noted.
+
+## Cluster lane guidance
+
+Found 2026-12-17 (plug of 2026-12-16 23:48, `hu_can_tx.log`): both the odd strip ("30 m", wrong icons) and the strips that
+pop up for ~11 s on long stretches are **AppNavi's own free-drive lane guidance** (no route: 0x115 type 08, 0x1E7 FF FF FF),
+not ours. The phone's data and our lanes were right. CANService deliberately yields 0x123 when AppNavi shows a lane point
+("0x123 left to it"); when we do have lanes, AppNavi re-sends every ~0.6 s and we re-send at 2 Hz, so the strips flicker.
+
+Fix (in the sender; the lane code exists only in next's prebuilt `CANService`, so it means rewriting lanes into
+`ndg_cantx.c`):
+1. While AA guides, treat any AppNavi lane frame as an overwrite even when the phone has no lanes: send our clears
+   (0x123 `FF FF FF 00 FF FF FF <bar>`, 0x4E1 / 0x4CF `F1` + zeros). Drop the "left to it" branch while AA is active.
+2. With lanes, re-send right after each AppNavi frame instead of on the 2 Hz tick.
+3. Optional `AA_TBT_NATIVE_LANES=0/1` (default 0) for people who want AppNavi's strip when the phone has none.
+Alternative: Oldcustard's fork has `navi_mute.so` (silences AppNavi in RAM while AA guides); check whether it also stops
+AppNavi's cluster frames.
