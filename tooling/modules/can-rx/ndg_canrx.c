@@ -493,8 +493,10 @@ static void decode(int ifi, uint32_t id, int eff, const uint8_t *d, int len){
   case 0x1F8: case 0x7C1F503: put(RTIME, B(4)*256 + B(3), "3DH:1F8"); return;  /* VCRM_EuroStndChrgRmnTimeVal */
   case 0x1AB:                                                /* CLU_DisSpdVal - ONLY in 3DHigh (2D 0x1AB = VCU flags) */
     if (fam == 2) {                                          /* vendor-exact: byte6 + ((byte7&3)<<2), x0.5 */
-      put(SPD, (B(6) + (unsigned)((u>>54)&0xc))*0.5, "3DH:1AB");
+      double v1ab = (B(6) + (unsigned)((u>>54)&0xc))*0.5;
+      put(SPD, v1ab, "3DH:1AB");
       put(SPDU, (u>>30)&3, "3DH:1AB");                       /* CF_Clu_SPEED_UNIT = table entry 1 (byte3 bit6 len2) */
+      F.spd = v1ab; F.ok_v = 1;                              /* N Sound fast feed: CLU display speed on 3D-High (E-GMP), like 0x4F1 feeds F.spd on the Inster */
     }
     return;
   }
@@ -910,7 +912,7 @@ static void th_json(FILE *o){
 static long g_fast_last = -1000;
 static void handle(int i, uint32_t id, int eff, const uint8_t *d, int len){
   store(i,id,eff,d,len); rec_frame(i,id,eff,d,len); decode(i,id,eff,d,len); th_sample();
-  if (i == 1 && !eff && (id == 0x200 || id == 0x201 || id == 0x202 || id == 0x394 || id == 0x4F1)){
+  if (i == 1 && !eff && (id == 0x200 || id == 0x201 || id == 0x202 || id == 0x394 || id == 0x4F1 || id == 0x1AB)){
     long t = now_ms(); if (t - g_fast_last >= 25){ g_fast_last = t; write_fast(); } } }
 static void tick(const char *state, long t){ read_srcconf(); read_carconf(); car_eval(); rec_tick(); write_state(state,t); write_all(t); adas_tick(); chg_write(0); }
 
