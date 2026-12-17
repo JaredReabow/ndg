@@ -15,6 +15,13 @@ STG=""
 CHILD=""
 AP_OWNED=0
 FINISHED=0
+# media audio / Siri / calls shim (libcpaac.so over the framework, AppProjection restarted once); see cp_audio_up
+FW=/app/lib/libCarPlayAppFramework.so
+CPFW=/run/.ndg_cp_fw                                  # the shim's DT_NEEDED is $CPFW/libCarPlayAppFramework.real.so
+CPAAC_FW_SHA=e3603e6b0744cf07724cc5cc79ea01ea3d9207d7eaf37c544c7ce26536ecd7a2   # the only framework the shim knows
+CPAACLOG=/run/iap2bt/cpaac.log
+SHIM=0                                                # 1 = the running AppProjection has our shim (enabled)
+sv(){ sed -n "s/^$1=\([0-9]*\).*/\1/p" /tmp/.ndg_settings.conf 2>/dev/null | head -n 1; }
 mark(){ echo "### up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null) $*" >>"$L"; printf '%s %s\n' "$(ts)" "$*" >/tmp/.ndg_carplay_status; }
 stop_listeners(){
   for spec in "00000000-DECA-FADE-DECA-DEAFDECACAFF iAP2" "EC884348-CD41-40A2-9727-575D50BF1FD3 CarPlay"; do
@@ -46,8 +53,93 @@ cleanup(){
     rm -f /run/iap2bt/iap2bt.nav
   fi
   rm -f "$PIDF" /tmp/.ndg_cp_nav.json /tmp/.ndg_cp_nav.json.tmp   # the guidance record dies with the worker
+  cp_audio_down
+  if [ -f "$CPAACLOG" ]; then   # the shim's timestamped lines only (its /info plist dumps carry the receiver's IDs)
+    grep '^\[' "$CPAACLOG" 2>/dev/null | tail -n 3000 > /run/iap2bt/cpaac.lines 2>/dev/null
+    ndg_scrub_cp /run/iap2bt/cpaac.lines "$OUT/cpaac.log"; rm -f /run/iap2bt/cpaac.lines
+  fi
   ( sh "$NDG_MODS/android-auto/bridge-reconcile.sh" ) >/dev/null 2>&1 </dev/null &
   mark "CarPlay stopped; shared AP released if no other projection owns it"
+}
+# ---- media audio, Siri and calls: libcpaac.so (cpaac/cpaac.c) in AppProjection --------------------------------------
+# Over Wi-Fi the iPhone sends music as AAC-LC (AirPlay stream type 102) and Siri / calls as Opus, which this wired-only
+# receiver neither advertises nor decodes. The shim adds them (decoding with the unit's own GStreamer) and carries
+# NowPlaying + in-session iAP2. How it gets in, all RAM-only: the genuine framework is copied to $CPFW (tmpfs), the shim
+# is bind-mounted over $FW (AppProjection runs AT_SECURE, so no LD_PRELOAD), and AppProjection is restarted once by
+# killing it (the launcher relaunches the unmodified, signature-checked binary). Fail-closed: only the framework sha
+# the shim was written against; no restart while an Android Auto or wired session lives in AppProjection; any sign of
+# trouble -> unbound and AppProjection restarted as stock. Stop: kill switch cpaac.off (all hooks pass-through) and the
+# bind removed; the running AppProjection is NOT restarted again (that would end an AA session); the next one is stock.
+ap_pid(){ pidof AppProjection 2>/dev/null | cut -d' ' -f1; }
+fw_bound(){ grep -q " $FW " /proc/mounts 2>/dev/null; }
+unbind_fw(){ _n=0; while umount -l "$FW" 2>/dev/null; do _n=$((_n+1)); [ "$_n" -ge 8 ] && break; done; [ "$_n" -gt 0 ] && echo "audio shim: unbound $_n framework mount(s)" >>"$L"; return 0; }
+shim_in_ap(){ _p=$(ap_pid); [ -n "$_p" ] && grep -q "/run/.ndg_cp_fw/libCarPlayAppFramework.real.so" "/proc/$_p/maps" 2>/dev/null; }
+apple_on_usb(){ grep -qx 05ac /sys/bus/usb/devices/*/idVendor 2>/dev/null; }
+restart_ap(){   # kill AppProjection, the launcher relaunches it; prints the new pid (empty if none in 30 s)
+  _old=$(pidof AppProjection 2>/dev/null); for _q in $_old; do kill "$_q" 2>/dev/null; done
+  _i=0; while [ $_i -lt 60 ]; do
+    for _q in $(pidof AppProjection 2>/dev/null); do case " $_old " in *" $_q "*) ;; *) echo "$_q"; return 0;; esac; done
+    sleep 0.5; _i=$((_i+1)); done; return 1; }
+smk(){ _lb=$1; shift; command -v chsmack >/dev/null 2>&1 && chsmack -a "$_lb" "$@" 2>/dev/null; return 0; }
+cp_runfiles(){   # what the shim reads / writes in /run/iap2bt (AppProjection may not be root: world-usable, Smack '*')
+  chmod 1777 /run/iap2bt; smk '*' /run/iap2bt
+  rm -f /run/iap2bt/cpaac.off /run/iap2bt/cpaac.log /run/iap2bt/cpaac.ids /run/iap2bt/cpaac.diag
+  : > "$CPAACLOG"; chmod 666 "$CPAACLOG"
+  # NowPlaying bridge + iAP2 inside the CarPlay session (only with the shim: it opens these FIFOs, iap2bt too if present)
+  mkfifo /run/iap2bt/cptun.up /run/iap2bt/cptun.down /run/iap2bt/cpnp.down 2>/dev/null
+  chmod 666 /run/iap2bt/cptun.up /run/iap2bt/cptun.down /run/iap2bt/cpnp.down 2>/dev/null
+  # receiver identity for /info (AppProjection leaves deviceID 00:..:00 and no bluetoothIDs): the AP MAC + the HU's own BT MAC
+  _dev=$(tr a-f A-F < /sys/class/net/wlan0/address 2>/dev/null)
+  _bt=$(tr -d '\r\n' < /app/data/vbt/VBTConfig.json 2>/dev/null | sed -n 's/.*"Device Address"[^"]*"\([0-9A-Fa-f:]*\)".*/\1/p' | tr a-f A-F)
+  printf 'deviceID=%s\nbluetoothID=%s\nsourceVersion=950.7.1\nenabledFeatures=iAPChannel\nextendedFeatures=vocoderInfo,enhancedRequestCarUI\n' "$_dev" "$_bt" > /run/iap2bt/cpaac.ids
+  chmod 644 /run/iap2bt/cpaac.ids
+  smk '*' "$CPAACLOG" /run/iap2bt/cpaac.ids /run/iap2bt/cptun.up /run/iap2bt/cptun.down /run/iap2bt/cpnp.down
+  [ -d /app/data/AppProjection/CP-AlbumArt ] || echo "audio shim: no CP-AlbumArt folder (not created: /app/data is flash) - NowPlaying without artwork" >>"$L"
+}
+cp_audio_up(){
+  _v=$(sv CP_AUDIO_SHIM); [ "${_v:-1}" = 1 ] || { echo "audio shim: off (CP_AUDIO_SHIM=0) - CarPlay video + touch only" >>"$L"; return 0; }
+  [ -f "$BIN/libcpaac.so" ] || { echo "audio shim: libcpaac.so not in this build - skipped" >>"$L"; return 0; }
+  _s=$(sha256sum "$FW" 2>/dev/null | cut -c1-64)
+  [ "$_s" = "$CPAAC_FW_SHA" ] || { echo "audio shim: SKIPPED (fail-closed): $FW sha256 ${_s:-missing} is not the framework the shim knows" >>"$L"; return 0; }
+  if shim_in_ap; then   # an AppProjection from an earlier CarPlay start still has it (disabled by cpaac.off): re-enable
+    cp_runfiles; SHIM=1; echo "audio shim: already in AppProjection pid $(ap_pid) - re-enabled, no restart" >>"$L"; return 0; fi
+  . "$NDG_MODS/android-auto/_aa_rearm.sh"
+  if aa_owner_pid >/dev/null || aa_session_active; then
+    echo "audio shim: SKIPPED this start - Android Auto lives in AppProjection now (a restart would end it); stop Android Auto, then start CarPlay again for media audio" >>"$L"; return 0; fi
+  apple_on_usb && { echo "audio shim: SKIPPED - an Apple device is on USB (a restart would end wired CarPlay / iPod)" >>"$L"; return 0; }
+  mkdir -p /run/.ndg_cp_fw; chmod 755 /run/.ndg_cp_fw
+  _rn=/run/.ndg_cp_fw/libCarPlayAppFramework.real.so; _sn=/run/.ndg_cp_fw/libcpaac.so
+  if ! cp "$FW" "$_rn.new" || ! cp "$BIN/libcpaac.so" "$_sn.new" || [ "$(sha256sum "$_rn.new" | cut -c1-64)" != "$CPAAC_FW_SHA" ]; then
+    rm -f "$_rn.new" "$_sn.new"; echo "audio shim: staging into /run/.ndg_cp_fw failed - skipped" >>"$L"; return 0; fi
+  mv -f "$_rn.new" "$_rn"; mv -f "$_sn.new" "$_sn"; chmod 755 "$_rn" "$_sn"
+  smk '_' /run/.ndg_cp_fw "$_rn" "$_sn"
+  cp_runfiles
+  unbind_fw
+  mount --bind "$_sn" "$FW" 2>>"$L" || { echo "audio shim: bind FAILED - skipped" >>"$L"; return 0; }
+  mark "CarPlay: restarting the projection app once with the media audio shim"
+  _np=$(restart_ap); _first=""; _bad=""; _i=0
+  while [ $_i -lt 40 ]; do
+    if [ -n "$_first" ]; then kill -0 "$_first" 2>/dev/null || { _bad="AppProjection pid $_first went away"; break; }
+    else for _q in $(pidof AppProjection 2>/dev/null); do
+        grep -q "loaded into pid $_q " "$CPAACLOG" 2>/dev/null && { _first=$_q; _i=30; break; }   # then watch it 5 s
+      done; fi
+    sleep 0.5; _i=$((_i+1))
+  done
+  [ -z "$_first" ] && [ -z "$_bad" ] && _bad="no shim hello from AppProjection (new pid '${_np}') in 20 s"
+  if [ -z "$_bad" ]; then
+    SHIM=1; echo "audio shim: ON - AppProjection pid $_first runs with libcpaac.so (AAC media, Opus Siri/calls, NowPlaying)" >>"$L"
+  else
+    echo "audio shim: $_bad - reverting to stock" >>"$L"; : > /run/iap2bt/cpaac.off; unbind_fw
+    _np=$(restart_ap); echo "audio shim: AppProjection restarted as stock (pid ${_np:-NONE yet - the launcher relaunches it; a reboot restores it})" >>"$L"
+    rm -f /run/iap2bt/cptun.up /run/iap2bt/cptun.down /run/iap2bt/cpnp.down
+  fi
+  aa_rearm_all 0   # our Android Auto patches lived in the old AppProjection: re-arm what is switched on
+}
+cp_audio_down(){   # never restarts AppProjection (see above)
+  [ "$SHIM" = 1 ] || { fw_bound && unbind_fw; return 0; }
+  : > /run/iap2bt/cpaac.off; chmod 644 /run/iap2bt/cpaac.off 2>/dev/null; smk '*' /run/iap2bt/cpaac.off
+  unbind_fw; SHIM=0
+  echo "audio shim: kill switch set (hooks pass-through), bind removed; the next AppProjection start is stock" >>"$L"
 }
 trap cleanup EXIT
 trap 'exit 0' HUP INT TERM
@@ -77,7 +169,7 @@ if [ ${#PSK} -lt 12 ]; then
 fi
 [ ${#PSK} -ge 8 ] || { mark "REFUSED: could not create a WPA2 key"; exit 5; }
 mkdir -p /run/iap2bt; chmod 700 /run/iap2bt
-# no cptun.*/cpnp.down: the upstream libcpaac tunnel and NowPlaying bridge stay off (they only open existing FIFOs)
+# cptun.* / cpnp.down (in-session iAP2 + NowPlaying) are created only with the audio shim (cp_runfiles)
 rm -f "$STATE" "$LOG" /run/iap2bt/rx /run/iap2bt/tx /run/iap2bt/cptun.up /run/iap2bt/cptun.down /run/iap2bt/cpnp.down
 mkfifo /run/iap2bt/rx /run/iap2bt/tx || { mark "REFUSED: could not create iAP2 FIFOs"; exit 6; }
 chmod 600 /run/iap2bt/rx /run/iap2bt/tx
@@ -106,6 +198,9 @@ run 45 sh "$NDG_MODS/android-auto/projection-ap.sh" acquire carplay "$$" "$PROJ_
 AP_OWNED=1
 run 8 sh "$NDG_MODS/android-auto/projection-ap.sh" verify carplay "$$" || { mark "REFUSED: shared projection AP is not serving (see the verify line)"; exit 10; }
 
+sec "CarPlay: media audio, Siri and calls (libcpaac.so shim, CP_AUDIO_SHIM)"
+cp_audio_up
+
 sec "CarPlay: launch iAP2 accessory worker"
 {
   echo "wifi_iface=wlan0"
@@ -119,13 +214,14 @@ sec "CarPlay: launch iAP2 accessory worker"
   echo "mfi_addr=0x10"
   echo "airplay_ports=7000"
   echo "ev=0"
-  echo "hud_tty="   # the binary ignores any UART path anyway (NDG-PATCHES.md); cluster frames only via CANService
+  echo "hud_tty="   # the binary ignores any UART path anyway (iap2bt/NOTICE-upstream.md); cluster frames only via CANService
   echo "hud_own="
   # RAM guidance record for CANService nav-follow (CarPlay -> cluster, CP_CLUSTER_TBT=1 + TRY_UNTESTED=1): the phone's
   # directions only; the frames are built, checked and logged by CANService. Cleared (no names) when guidance ends.
   echo "nav_record=/tmp/.ndg_cp_nav.json"
   echo "state_file=$STATE"
-  echo "source_version="
+  # with the shim /info says 950.7.1 (LIVI's receiver version); the bridge's CarPlayStartSession must agree
+  if [ "$SHIM" = 1 ]; then echo "source_version=950.7.1"; else echo "source_version="; fi
   echo "listen=00000000-DECA-FADE-DECA-DEAFDECACAFF:iAP2,EC884348-CD41-40A2-9727-575D50BF1FD3:CarPlay"
 } > "$CONF"
 chmod 600 "$CONF"
@@ -138,11 +234,21 @@ if grep -q '^CP_CLUSTER_TBT=1' /tmp/.ndg_settings.conf 2>/dev/null && [ -f "$NDG
   grep -q '^TRY_UNTESTED=1' /tmp/.ndg_settings.conf 2>/dev/null || echo "CP_CLUSTER_TBT=1 but TRY_UNTESTED is off: the follower stays idle for CarPlay" >>"$L"
 fi
 
-while kill -0 "$CHILD" 2>/dev/null; do
-  [ -f "$STOP" ] && { mark "CarPlay stop requested"; break; }
-  sleep 1
+# watchdog (after addioCable c55119b): iap2bt exiting on its own (crash, phone-side stall) is restarted with the same
+# config, at most 5 times per CarPlay start and not faster than every 5 s; a stop request always wins
+RESTARTS=0
+while :; do
+  while kill -0 "$CHILD" 2>/dev/null; do
+    [ -f "$STOP" ] && { mark "CarPlay stop requested"; break 2; }
+    sleep 1
+  done
+  [ -f "$STOP" ] && break
+  wait "$CHILD" 2>/dev/null; rc=$?; CHILD=""
+  if [ "$RESTARTS" -ge 5 ]; then mark "CarPlay worker exited rc=$rc; watchdog cap reached (5 restarts); see $LOG"; exit "$rc"; fi
+  RESTARTS=$((RESTARTS+1))
+  mark "CarPlay worker exited rc=$rc - watchdog restart #$RESTARTS in 5 s"
+  sleep 5
+  [ -f "$STOP" ] && break
+  "$CPBIN" run "$CONF" >>"$LOG" 2>&1 & CHILD=$!
 done
-if [ -f "$STOP" ]; then exit 0; fi
-wait "$CHILD" 2>/dev/null; rc=$?; CHILD=""
-mark "CarPlay worker exited rc=$rc; see $LOG"
-exit "$rc"
+exit 0

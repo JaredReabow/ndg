@@ -16,6 +16,10 @@ Bundled third-party programs keep their own licences:
 - iap2bt (bin/iap2bt, wireless CarPlay, when present) - GPL-3.0-or-later. Based on LIVI by Lasse Heitgres
   (https://github.com/f-io/LIVI), via the ioniq5-mods iap2-bridge share as vendored in
   https://github.com/LocalPaperAI/addioCable-HyundaiCarplay, with NDG changes.
+- libcpaac.so (bin/libcpaac.so, wireless CarPlay media audio / Siri / calls, when present) - GPL-3.0-or-later, from the
+  same ioniq5-mods / addioCable sources. It contains Opus 1.6.1 (https://opus-codec.org/, BSD 3-clause; copyright
+  Xiph.Org Foundation, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark
+  Borgerding, Erik de Castro Lopo and others; see COPYING in the opus-1.6.1 release tarball).
 
 To get the exact source of any GPL binary on this stick, see the repository above, or ask the maintainer through
 its issue tracker.

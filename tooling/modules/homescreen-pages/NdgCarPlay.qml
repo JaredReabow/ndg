@@ -26,6 +26,7 @@ Item {
                 if (m) s[m[1]] = Number(m[2])
             }
             if (s.CP_WIRELESS_AUTO === undefined) s.CP_WIRELESS_AUTO = 0
+            if (s.CP_AUDIO_SHIM === undefined) s.CP_AUDIO_SHIM = 1
             pg.set = s
         })
         readFile("/tmp/.ndg_carplay_status", function(t) { pg.statusText = t.replace(/\s+$/, "") })
@@ -49,7 +50,7 @@ Item {
         x: 0; y: 52; width: (pg.width - 18) / 2; height: 330
         title: "Wireless CarPlay"; note: pg.noWifi ? "no Wi-Fi radio on this head unit" : "experimental · on-car validation pending"
         accent: pg.running
-        help: "Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI), via the ioniq5-mods iap2-bridge and addioCable-HyundaiCarplay; GPL-3.0-or-later, licences in LICENSES/ on the stick. The iAP2 worker advertises CarPlay over the factory Bluetooth adapter, then sends the iPhone the credentials for the shared Android Auto / CarPlay hotspot. The factory AppProjection handles AirPlay. The AP and worker run from RAM; a reboot returns to factory. The CarPlay worker and AP do not stop when the stick is removed. Turn-by-turn on the cluster (untested, needs \"Allow untested features\"): the phone's Apple Maps directions (arrow, distance, the next three turns, lanes, street, destination) go to the cluster through CANService, the same checked sender, limits and logging as Android Auto's cluster guidance; cleared when guidance stops or CarPlay disconnects."
+        help: "Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI), via the ioniq5-mods iap2-bridge and addioCable-HyundaiCarplay; GPL-3.0-or-later, licences in LICENSES/ on the stick. The iAP2 worker advertises CarPlay over the factory Bluetooth adapter, then sends the iPhone the credentials for the shared Android Auto / CarPlay hotspot. The factory AppProjection handles AirPlay. The AP and worker run from RAM; a reboot returns to factory. The CarPlay worker and AP do not stop when the stick is removed. Turn-by-turn on the cluster (untested, needs \"Allow untested features\"): the phone's Apple Maps directions (arrow, distance, the next three turns, lanes, street, destination) go to the cluster through CANService, the same checked sender, limits and logging as Android Auto's cluster guidance; cleared when guidance stops or CarPlay disconnects. Music, Siri and calls (untested on the Inster): the libcpaac.so shim from the same projects is bind-mounted in RAM over the factory CarPlay framework so the receiver accepts the phone's AAC music and Opus Siri / call audio; the projection app restarts once when CarPlay starts (never while Android Auto or a USB iPhone is using it, and only on the framework build the shim was written for). Off = video and touch only."
         Text { x: 0; y: 0; width: parent.width; color: pg.running ? "#D9A441" : (pg.noWifi ? "#F07A6A" : "#A3A8AE"); font.family: "HKMC_FONT_B"; font.pixelSize: 27
                text: pg.running ? (pg.statusText.replace(/^\S+\s+/, "") || "Starting CarPlay…") : (pg.noWifi ? "Wireless CarPlay unavailable" : "CarPlay worker stopped") }
         Text { x: 0; y: 42; width: parent.width; height: 50; wrapMode: Text.WordWrap; color: "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: 17
@@ -82,8 +83,15 @@ Item {
         Rectangle { x: 0; y: 92; width: 280; height: 50; radius: 25; color: openMa.pressed ? "#243042" : "#1B2430"; border.color: "#3C5574"
             Text { anchors.centerIn: parent; text: "Projection settings  ›"; color: "#CFE0F2"; font.family: "HKMC_FONT_R"; font.pixelSize: 19 }
             MouseArea { id: openMa; anchors.fill: parent; onClicked: if (pg.hub) pg.hub.page = "NdgProjection.qml" } }
-        Text { x: 0; y: 162; width: parent.width - 10; height: 120; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 16
-               text: "While either wireless projection owns the hotspot, the head unit's normal Wi-Fi connection is off. The phone receives the current hotspot credentials over Bluetooth, so you never type the key." }
+        Text { x: 0; y: 156; width: parent.width - 10; height: 60; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 15
+               text: "While either wireless projection owns the hotspot, the head unit's normal Wi-Fi connection is off. The phone gets the hotspot key over Bluetooth." }
+        // media audio / Siri / calls shim (CP_AUDIO_SHIM, default on; untested on the Inster)
+        Text { x: 0; y: 220; width: parent.width - 100; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: "CarPlay music, Siri and calls" }
+        Rectangle { x: 0; y: 248; width: 92; height: 22; radius: 11; color: "#3A2E14"; border.color: "#D9A441"
+            Text { anchors.centerIn: parent; text: "untested"; color: "#F2D49B"; font.family: "HKMC_FONT_R"; font.pixelSize: 14 } }
+        NdgToggle { x: parent.width - 78; y: 212; on: pg.set.CP_AUDIO_SHIM !== 0; onToggled: pg.pick("CP_AUDIO_SHIM", on ? 0 : 1) }
+        Text { x: 100; y: 248; width: parent.width - 100; height: 44; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 15
+               text: "Restarts the projection app once at CarPlay start. Takes effect on the next CarPlay start." }
     }
     NdgStatusFooter { x: 0; y: pg.height - 22; msg: pg.hub ? pg.hub.status() : "" }
 }

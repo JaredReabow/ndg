@@ -291,8 +291,10 @@ not endorsements or claims of affiliation.
 ### CarPlay bridge (iap2bt)
 
 - **Based on LIVI by Lasse Heitgres (https://github.com/f-io/LIVI)** — GPL-3.0-or-later; the iAP2 / CarPlay stack.
-- The ioniq5-mods iap2-bridge share (GPL-3.0-or-later), as vendored in addioCable-HyundaiCarplay — the Gen5W bridge
-  NDG's `iap2bt` is built from, with NDG changes.
+- The ioniq5-mods iap2-bridge share (GPL-3.0-or-later), as vendored in addioCable-HyundaiCarplay (at `32c17d7`) — the
+  Gen5W bridge NDG's `iap2bt` is built from (source in `tooling/modules/carplay/iap2bt/`, changes listed in its
+  `NOTICE-upstream.md`), and the `libcpaac.so` media-audio / Siri / calls shim (`tooling/modules/carplay/cpaac/`).
+- [Opus](https://opus-codec.org/) 1.6.1 (BSD) — the microphone encoder compiled into `libcpaac.so`.
 
 ### Contributors
 
