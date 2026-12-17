@@ -491,6 +491,12 @@ static void decode(int ifi, uint32_t id, int eff, const uint8_t *d, int len){
   case 0x334: case 0xCC33004: if (B(0) <= 200) put(TSOCQ, B(0)*0.5, "3DH:334"); return; /* QcChgTargetSOCSync */
   case 0x1F7: case 0x7C1F502: put(RTIMEQ, B(1)*256 + B(0), "3DH:1F7"); return; /* VCRM_QckChrgRmnTimeVal */
   case 0x1F8: case 0x7C1F503: put(RTIME, B(4)*256 + B(3), "3DH:1F8"); return;  /* VCRM_EuroStndChrgRmnTimeVal */
+  case 0x036:                                                /* VCU_GearPosSta B4: 0 P, 5 D, 6 N, 7 R (Hyundai selector enum; Ioniq 5 drive
+                                                                2026-12-17: D forward, D->N->R, reverse, P at the end) */
+    if (fam == 2 && len >= 5) { unsigned g = B(4);
+      if (g == 0 || (g >= 5 && g <= 7)) { put(GEAR, g, "3DH:036");
+        F.prnd = g == 0 ? 1 : g == 5 ? 0 : g == 6 ? 3 : 2; F.ok_prnd = 1; } }   /* N Sound prnd: 0 D, 1 P, 2 R, 3 N */
+    return;
   case 0x1AB:                                                /* CLU_DisSpdVal - ONLY in 3DHigh (2D 0x1AB = VCU flags) */
     if (fam == 2) {                                          /* vendor-exact: byte6 + ((byte7&3)<<2), x0.5 */
       double v1ab = (B(6) + (unsigned)((u>>54)&0xc))*0.5;
@@ -826,7 +832,7 @@ static void chg_write(int force){
  *  0 none / 1 AC / 2 DC (DC = 0x56A CF_Bms_FstCha or > 12 kW) | clw climate W (A/C + PTC, selected source) | hw heater W |
  *  ldw 12 V system (LDC) W. Unknown numbers are 0 with ok/age telling freshness; the slow JSON keeps the _OK/_SRC detail.
  * ap accelerator raw (can1 0x200 B4) | brk driver braking 0/1 (can1 0x394 B6 bit 7); -1 = not seen yet (N Sound).
- *  prnd gear selector raw (can1 0x490 B2 >> 4: 1 P, 2 R, 0 D, 3 N by the pattern; theory), -1 = not seen. */
+ *  prnd gear selector 0 D, 1 P, 2 R, 3 N (Inster can1 0x490 B2 >> 4, theory; 3D-High 0x036 B4 mapped, from a drive), -1 = not seen. */
 static double fv0(int f){ int g = out_map(f); return g >= 0 ? fv[g] : 0.0; }
 static void fast_power(FILE *o){
   int pok = fresh(BATT_KW); double bkw = ok(BATT_KW) ? fv[BATT_KW] : 0.0;
