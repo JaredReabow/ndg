@@ -24,6 +24,7 @@ case "$CT" in
   OS) CLASS=newgui; NAME="Kona Electric";;  OSPE) CLASS=newgui; NAME="Kona Electric (facelift)";;
   AEPE) CLASS=newgui; NAME="Ioniq Electric";;  SG2) CLASS=newgui; NAME="Niro EV";;  SG2MY25) CLASS=newgui; NAME="Niro EV (25MY)";;
   SK3) CLASS=newgui; NAME="Soul EV";;  DE) CLASS=newgui; NAME="e-Niro";;
+  CD) CLASS=newgui; NAME="Ceed";;   # Kia Ceed (pvv 0x0a, -gui:1, petrol): NEW GUI, the Inster's 260128 AA binaries (gschuurman 72da4af)
   '') CLASS=unknown; NAME="car (type not detected)";;
   *) CLASS=unknown; NAME="car type $CT";;
 esac

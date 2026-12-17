@@ -10,6 +10,7 @@ Item {
     id: pg
     property var hub: null
     property var set: ({ PROJ_AP_CH: 149, AA_AP_HIDDEN: 0 })
+    property string ssid: "InsterAA"     // this boot's shared hotspot name (android-auto/projection-config.sh: <car>AA)
     property var nf: ({})                // /tmp/.ndg_navfocus.json (the helper's navigation-priority state; absent = stock)
     property real cw: width - 14         // a full-width card (the moved navigation-priority card sizes its chips from it)
     property string pending: ""
@@ -30,6 +31,7 @@ Item {
             if (s.AA_AP_HIDDEN === undefined) s.AA_AP_HIDDEN = 0
             pg.set = s
         })
+        readFile("/tmp/.ndg_aa_ssid", function(t) { var v = t.replace(/[^A-Za-z0-9._-]/g, ""); if (v !== "") pg.ssid = v })
         readFile("/tmp/.ndg_navfocus.json", function(t) { try { pg.nf = t ? JSON.parse(t) : ({}) } catch (e) { pg.nf = ({}) } })
     }
     Timer { interval: 2000; running: pg.visible; repeat: true; triggeredOnStart: true; onTriggered: pg.refresh() }
@@ -72,8 +74,8 @@ Item {
 
             NdgCard {
                 width: parent.width; height: pg.noWifi ? 120 : 300
-                title: "Shared hotspot"; note: pg.noWifi ? "no Wi-Fi radio on this head unit" : "InsterAA · 5 GHz · one key for both"
-                help: "Wireless Android Auto and wireless CarPlay use the SAME 5 GHz hotspot (InsterAA): one WPA2 key (generated once per stick), one channel, one name. The hotspot runs only while a projection is using it and reverts on reboot. Changes here apply the next time a projection starts. The phone receives the current key over Bluetooth, so you never type it. Optional <stick>/ndg-projection.conf can set SSID/CHANNEL/HIDDEN/NAME."
+                title: "Shared hotspot"; note: pg.noWifi ? "no Wi-Fi radio on this head unit" : pg.ssid + " · 5 GHz · one key for both"
+                help: "Wireless Android Auto and wireless CarPlay use the SAME 5 GHz hotspot (" + pg.ssid + "): one WPA2 key (generated once per stick), one channel, one name. The hotspot runs only while a projection is using it and reverts on reboot. Changes here apply the next time a projection starts. The phone receives the current key over Bluetooth, so you never type it. Optional <stick>/ndg-projection.conf can set SSID/CHANNEL/HIDDEN/NAME."
                 Text { visible: pg.noWifi; x: 0; y: 44; width: parent.width - 20; wrapMode: Text.WordWrap; color: "#F07A6A"; font.family: "HKMC_FONT_R"; font.pixelSize: 17
                        text: "This head unit has no Wi-Fi radio, so wireless projection and its hotspot are not available. Android Auto / CarPlay over the USB cable still work." }
 

@@ -29,6 +29,22 @@
 . "$(dirname "$0")/projection-config.sh"
 . "$(dirname "$0")/_aa_state.sh"
 sv(){ sed -n "s/^$1=\([0-9]*\).*/\1/p" /tmp/.ndg_settings.conf 2>/dev/null | head -n 1; }
+# AA_FAST_START (MODULES.conf android-auto, default 1; env overrides): the faster bring-up. 0 = the previous flow step for
+# step (every fast-only part below sits behind "$FAST" = 1). What it changes:
+#   S0  the 4 firmware fingerprints run in parallel in the background, joined (fail-closed: missing/late = mismatch)
+#       before anything is injected; the notice probe is skipped when payload.sh's plug probe already logged this boot
+#   S2  one stable-pid wait, not two (_aa_pid.sh trusts the pid it just confirmed), but never before uptime
+#       AA_FAST_MIN_UP (45 s): the app manager's one AppProjection restart was seen at ~37 s
+#   S3  the fixed 1 s sleeps become polls of native.log for each command's answer (max 3 s each)
+#   S4/S7 the shared AP and the vbtd bridge come up in the background right after the fingerprints, joined before S6/S8
+#   S2b ListenSPP waits (bounded, AA_SHIM_WAIT 40 s) for the EV model / cluster TBT shims that are switched on to be armed
+#       in AppProjection, so the phone's first service discovery has them (idea: Oldcustard 59baa46 / 749aeda)
+#   S8/S9 ListenSPP retried while vbtd's adapter is not ready (up to AA_SPP_READY_WAIT 45 s), then re-asserted every
+#       AA_SPP_KEEPALIVE s (15; 0 = off) until the phone's Bluetooth link opens, at most AA_SPP_KEEPALIVE_MAX s (180),
+#       re-arming the bridge if vbtd restarted (idea: beckershoff 19cc94f, from Fidel10)
+#   guard: AppProjection restarted after our inject and before the phone connected -> clean teardown + ONE fresh start
+FAST=$(sv AA_FAST_START); FAST=${AA_FAST_START:-${FAST:-1}}; [ "$FAST" = 1 ] || FAST=0; [ "${NDG_REVERT:-0}" = 1 ] && FAST=0
+export AA_FAST_START=$FAST   # _aa_pid.sh (here and in bridge-ensure.sh) reads it
 # AP options: AA_AP_HIDDEN=1 -> no SSID in beacons (ignore_broadcast_ssid=1; UNTESTED on car: the phone
 #   must then actively probe for it).
 # >>> mod:ssh
@@ -100,7 +116,66 @@ STOPF=/tmp/.ndg_aa_stop; [ "${NDG_REVERT:-0}" = 1 ] || rm -f "$STOPF"   # androi
 AAUUID="4DE17A00-52CB-11E6-BDF4-0800200C9A66"
 FORCE=""; [ "${AA_FORCE:-0}" = 1 ] && FORCE=" force"
 pidof1(){ for p in $(pidof "$1" 2>/dev/null); do echo "$p"; return; done; }
-send(){ [ -p "$1" ] && { echo "$2" > "$1"; return 0; }; echo "  (no command FIFO $1)" >>"$L"; return 1; }
+send(){ [ -p "$1" ] && { [ "$FAST" = 1 ] && { fifo_put "$1" "$2"; return $?; }; echo "$2" > "$1"; return 0; }; echo "  (no command FIFO $1)" >>"$L"; return 1; }
+# fast mode: a FIFO whose reader died (AppProjection restarted under us) would block `echo >` forever: write it from a
+# subshell and give up after 3 s (a flag file, not kill -0, tells us it finished)
+fifo_put(){ _ff=/tmp/.ndg_aa_fput.$$; rm -f "$_ff"; ( echo "$2" > "$1" && : > "$_ff" ) </dev/null >/dev/null 2>&1 & _fq=$!; _fi=0
+  while [ ! -f "$_ff" ] && [ "$_fi" -lt 12 ]; do sleep 0.25; _fi=$((_fi+1)); done
+  [ -f "$_ff" ] && { rm -f "$_ff"; return 0; }; kill -9 "$_fq" 2>/dev/null; echo "  (command FIFO $1: no reader within 3 s - helper gone?)" >>"$L"; return 1; }
+# fast mode: lines of native.log now / wait (0.25 s steps, max $3 quarter-seconds) for PATTERN in lines after line $1
+nlc(){ _c=$(wc -l < "$NLOG" 2>/dev/null); echo "${_c:-0}"; }
+nl_wait(){ _nw=0; while [ "$_nw" -lt "${3:-12}" ]; do tail -n +$(($1+1)) "$NLOG" 2>/dev/null | grep -qE "$2" && return 0; sleep 0.25; _nw=$((_nw+1)); done; return 1; }
+# S3 settle: the old flow slept 1 s after a command; fast mode waits for the command's answer line instead (max 3 s)
+settle(){ if [ "$FAST" = 1 ]; then nl_wait "$1" "$2" 12; else sleep 1; fi; }
+# S2b (fast mode): state of each shim that must be in AppProjection before ListenSPP: none (off / not for this car / not
+# in this build) | want (switched on, not armed yet) | armed | refused (its own start refused / failed this run)
+T0F=/tmp/.ndg_aa_fast.t0; EV_A0=0; EV_R0=0; EV_PRE=0
+shim_tbt(){ echo none; }
+shim_ev(){ echo none; }
+# >>> mod:aa-cluster-tbt
+shim_tbt(){ _pc=$(sv AA_PRECOND)
+  { [ "$(sv AA_CLUSTER_TBT)" = 1 ] || [ "$_pc" = 1 ] || [ "$_pc" = 2 ]; } && [ -f "$NDG_MODS/aa-cluster-tbt/arm.sh" ] || { echo none; return 0; }
+  _st=$(cat /tmp/.ndg_aa_tbt_status 2>/dev/null)   # its arm.sh's last progress line (mark)
+  if grep -q aa_nav.so "/proc/$P/maps" 2>/dev/null; then
+    case "$_st" in *"RECEIVER ARMED"*|*FOLLOWER*|*"follower did not start"*|*AA_TBT_VER16*|*"NOTE: "*|*"READY:"*) echo armed; return 0;; esac; fi
+  if [ /tmp/.ndg_aa_tbt_status -nt "$T0F" ]; then case "$_st" in *REFUSED*|*"STOP:"*|*"wrote nothing"*) echo refused; return 0;; esac; fi
+  echo want; }
+# <<< mod:aa-cluster-tbt
+# >>> mod:ev-model
+ev_cnt(){ _c=$(grep -cE "$1" /tmp/ev_aa_model.log 2>/dev/null); echo "${_c:-0}"; }
+shim_ev(){ [ "$(sv AA_EV_MODEL)" = 1 ] && [ -f "$NDG_MODS/ev-model/arm.sh" ] || { echo none; return 0; }
+  # EV model = EV car: payload.sh appends EV_MODEL_OK= to ndg_car.conf a moment after writing it (wait for the LINE)
+  _ok=$(sed -n 's/^EV_MODEL_OK=\([01]\)$/\1/p' /tmp/.ndg_car.conf 2>/dev/null | tail -n 1)
+  [ "$_ok" = 0 ] && { echo none; return 0; }
+  if [ "$_ok" = 1 ] && grep -q ev_aa_model.so "/proc/$P/maps" 2>/dev/null; then
+    { [ "$EV_PRE" = 1 ] || [ "$(ev_cnt 'ARMED:|arm: already armed')" -gt "$EV_A0" ]; } && { echo armed; return 0; }
+    [ "$(ev_cnt 'NOT validated|arm: REFUSED|arm: FAILED')" -gt "$EV_R0" ] && { echo refused; return 0; }; fi
+  echo want; }
+# <<< mod:ev-model
+# fast mode: our helper must still be in AppProjection until the phone is connected. The app manager may restart
+# AppProjection early in boot (seen at ~37 s); the helper dies with it and the phone would find nothing. Then: clean
+# teardown and ONE fresh start of this script (same pid, same lock), which waits for the new AppProjection.
+helper_check(){ grep -q ndg_aa_native.so "/proc/$P/maps" 2>/dev/null && return 0
+  if [ -z "${AA_FAST_RERUN:-}" ]; then mark "$1: AppProjection pid $P went away / lost our helper (restarted) - tearing down and starting once more"
+    teardown "appprojection-restarted-$1"; echo "== module $MOD re-run (AA_FAST_RERUN=1) $(ts) ==" >>"$L"
+    exec env AA_FAST_RERUN=1 NDG_AA_MODE="$MODE" sh "$0"
+  fi
+  mark "STOP: AppProjection restarted again after our helper was injected ($1)"; teardown "appprojection-restarted-$1"; finish 5; }
+# fast mode, S9: until the phone's Bluetooth link opens, re-assert ListenSPP every AA_SPP_KEEPALIVE s (15; 0 = off) for at
+# most AA_SPP_KEEPALIVE_MAX s (180): a record registered while vbtd's stack was still settling can be lost. A vbtd restart
+# (new pid) = the bridge is gone with it -> bridge-ensure.sh again. Never once SPP_CONNECTED was seen (mid-connect).
+# (beckershoff 19cc94f, from Fidel10's aa-on.sh; setConnectableAttribute deliberately NOT called: a write we never needed.)
+spp_keepalive(){ _kai=${AA_SPP_KEEPALIVE:-15}; [ "$_kai" -gt 0 ] 2>/dev/null || return 0
+  case "$got" in *"[SPP_CONNECTED]"*) return 0;; esac
+  [ "$i" -le "${AA_SPP_KEEPALIVE_MAX:-180}" ] || return 0
+  [ $((i - ${_ka:-0})) -ge "$_kai" ] || return 0; _ka=$i
+  _cv=$(pidof1 vbtd-51)
+  if [ -n "$_cv" ] && [ "$_cv" != "$V" ]; then mark "S9 keepalive: vbtd restarted (pid $V -> $_cv) - re-arming the shared bridge"
+    run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES"; V=$_cv; fi
+  _kr=/tmp/.ndg_aa_ka.$$
+  T 2 dbus-send --session --type=method_call --print-reply --reply-timeout=700 --dest=org.bluez.Adapter.Adapter.v2_0_lge1 /lge1 \
+    org.bluez.Adapter.Adapter.v2_0.ListenSPP string:"$AAUUID" string:"Android Auto" >"$_kr" 2>&1
+  echo "  S9 keepalive +${i}s: ListenSPP re-asserted: $(tr -s ' \n' ' ' < "$_kr" 2>/dev/null | cut -c1-160)" >>"$L"; rm -f "$_kr"; }
 wait_log(){ i=0; while [ $i -lt "$3" ]; do grep -qE "$2" "$1" 2>/dev/null && return 0; sleep 1; i=$((i+1)); done; return 1; }
 # /tmp/.ndg_aa_status = the WIRELESS start's progress line (the AA page + session watcher read it): only full mode
 # writes it. A wired/selftest run's "receiver libraries ready" / "WIRED helper ready in AppProjection" lines made the page
@@ -113,6 +188,8 @@ chk_stop(){ [ -f "$STOPF" ] || return 0; mark "STOPPED during bring-up ($1) - St
 # ---------------------------------------------------------------- teardown (idempotent; used by revert/unplug/timeout)
 teardown(){
   echo "== teardown ($1) $(ts) ==" >>"$L"
+  # fast mode: let a background AP acquire / bridge arm finish first (each is bounded to ~45-60 s) so release wins
+  [ -n "${BGD:-}" ] && { bg_rc ap 100 >/dev/null; bg_rc br 50 >/dev/null; rm -rf "$BGD"; BGD=""; }
   _cp_pid=$(cat /tmp/.ndg_carplay.pid 2>/dev/null)
   if [ -z "$_cp_pid" ] || ! kill -0 "$_cp_pid" 2>/dev/null; then send "$VCMD" disarm 2>/dev/null
   else echo "CarPlay worker pid $_cp_pid still owns the shared bridge; leaving vbtd hook armed" >>"$L"; fi
@@ -145,6 +222,20 @@ if [ "$MODE" = full ] && grep -q '^AA_WIRELESS_OK=0' /tmp/.ndg_car.conf 2>/dev/n
   mark "REFUSED: this head unit has no Wi-Fi chip (pcb_version $(sed -n 's/^PCB=//p' /tmp/.ndg_car.conf)) - wireless Android Auto is not possible; the USB-cable features still work"; finish 2; fi
 # READ-ONLY evidence, meant to run before we inject anything: inline when the store's file list is already known
 # (a few small reads), in the background when the slow one-off /Data search would still have to run first.
+if [ "$FAST" = 1 ]; then
+  # the plug-time probe (payload.sh) already logged the stored flag before anything of ours ran: no second read here
+  if grep -q "NOTICE_PROBE plug " /tmp/.ndg_aa_notice.log 2>/dev/null; then echo "  notice probe: plug-time probe already logged this boot - skipped (AA_FAST_START=1)" >>"$L"
+  else probe_bg "76-start(before-native-helper,async)"; fi
+  # fingerprints: 4 sha256 in parallel in the background (serially ~15 s at boot), joined below before S1/S2
+  : > "$T0F"   # S2b: a shim status written after this = this run's
+  FPD=/tmp/.ndg_aa_fp.$$; rm -rf "$FPD"; mkdir -p "$FPD"; FPN=0
+  for _pr in "/app/bin/AppProjection $EXP_APP" "/app/lib/liblinux-head-unit.so $EXP_LHU" "/app/bin/vbtd-51 $EXP_VBT" "/app/lib/libreceiver-lib.so $EXP_RCV"; do
+    [ "$MODE" = wired ] && [ "${_pr%% *}" = /app/bin/vbtd-51 ] && continue   # wired: vbtd is never touched
+    FPN=$((FPN+1)); echo "$_pr" > "$FPD/$FPN.want"
+    ( _g=$(sha256sum "${_pr%% *}" 2>/dev/null | cut -c1-64); echo "${_g:-none}" > "$FPD/$FPN.tmp" && mv -f "$FPD/$FPN.tmp" "$FPD/$FPN.got" ) </dev/null >/dev/null 2>&1 &
+  done
+  mark "S0 starting wireless Android Auto (checks; fingerprints in parallel)"
+else
 if [ -s /tmp/.ndg_aa_notice.files ]; then probe "76-start(before-native-helper)"; else probe_bg "76-start(before-native-helper,async)"; fi
 ok=1; _vb="/app/bin/vbtd-51 $EXP_VBT"; [ "$MODE" = wired ] && _vb=""   # wired: vbtd is never touched
 for pair in "/app/bin/AppProjection $EXP_APP" "/app/lib/liblinux-head-unit.so $EXP_LHU" $([ -n "$_vb" ] && echo "VB") "/app/lib/libreceiver-lib.so $EXP_RCV"; do
@@ -153,6 +244,7 @@ for pair in "/app/bin/AppProjection $EXP_APP" "/app/lib/liblinux-head-unit.so $E
   case ",$want," in *",${got:-none},"*) true;; *) false;; esac && echo "  fingerprint OK  $f" >>"$L" || { echo "  fingerprint MISMATCH $f got=$got" >>"$L"; ok=0; }
 done
 [ $ok = 1 ] || { mark "REFUSED: firmware differs from the validated build"; finish 2; }
+fi
 # At-plug start (payload.sh AAEARLY): the head unit may still be booting -> wait for AppProjection (AA_WAIT_APP s).
 P=$(pidof1 AppProjection); _w=0
 while [ -z "$P" ] && [ "$_w" -lt "${AA_WAIT_APP:-0}" ]; do [ $_w = 0 ] && mark "waiting up to ${AA_WAIT_APP}s for AppProjection (head unit still booting)"
@@ -166,6 +258,24 @@ P=$(aa_stable_pid AppProjection "${AA_STABLE_S:-8}" 60 "$L"); _src=$?
 [ "$_src" = 2 ] && { mark "stop requested while AppProjection settles"; finish 0; }
 [ -n "$P" ] || { mark "REFUSED: AppProjection not running (it went away while settling)"; finish 3; }
 [ "$_src" = 0 ] || mark "WARN: AppProjection pid still changing after 60 s; trying pid $P"
+if [ "$FAST" = 1 ]; then   # join the background fingerprints (bounded); a hash not computed in time counts as a MISMATCH
+  _fw=0; while [ "$_fw" -lt $((${AA_FP_WAIT:-90}*4)) ]; do
+    _fd=0; _k=1; while [ "$_k" -le "$FPN" ]; do [ -f "$FPD/$_k.got" ] && _fd=$((_fd+1)); _k=$((_k+1)); done
+    [ "$_fd" -ge "$FPN" ] && break; [ -f "$STOPF" ] && { rm -rf "$FPD"; mark "stop requested while checking fingerprints"; finish 0; }
+    sleep 0.25; _fw=$((_fw+1)); done
+  ok=1; _k=1; while [ "$_k" -le "$FPN" ]; do
+    _pr=$(cat "$FPD/$_k.want" 2>/dev/null); f=${_pr% *}; want=${_pr#* }; got=$(cat "$FPD/$_k.got" 2>/dev/null)
+    case ",$want," in *",${got:-none},"*) echo "  fingerprint OK  $f" >>"$L";; *) echo "  fingerprint MISMATCH $f got=${got:-not computed within ${AA_FP_WAIT:-90}s}" >>"$L"; ok=0;; esac
+    _k=$((_k+1)); done
+  [ "$FPN" -ge 3 ] || ok=0; rm -rf "$FPD"; echo "  fingerprints (parallel) joined after $((_fw/4))s" >>"$L"
+  [ $ok = 1 ] || { mark "REFUSED: firmware differs from the validated build"; finish 2; }
+  # S2b baselines: the EV shim's log counts, and whether it is already in this AppProjection
+# >>> mod:ev-model
+  EV_A0=$(grep -cE 'ARMED:|arm: already armed' /tmp/ev_aa_model.log 2>/dev/null); EV_A0=${EV_A0:-0}
+  EV_R0=$(grep -cE 'NOT validated|arm: REFUSED|arm: FAILED' /tmp/ev_aa_model.log 2>/dev/null); EV_R0=${EV_R0:-0}
+  grep -q ev_aa_model.so "/proc/$P/maps" 2>/dev/null && EV_PRE=1
+# <<< mod:ev-model
+fi
 # Do not pay a blind 5 s settle after AppProjection appears. Wait only for the two receiver
 # libraries that the injector/native helper actually needs; they are already mapped on a warm boot.
 _ready=0; _rw=0
@@ -202,6 +312,25 @@ chmod 755 "$STG/ndg_inject"; chmod 644 "$STG"/*.so
 command -v chsmack >/dev/null 2>&1 && chsmack -a '*' "$STG" "$STG"/*.so >>"$L" 2>&1
 sha256sum "$STG"/* >>"$L" 2>&1
 
+# AA_FAST_START=1, full mode: S4 (shared AP) and S7 (vbtd bridge) need neither AppProjection nor our helper -> start them
+# now, in the background, AFTER the fingerprints passed (nothing touches Wi-Fi/vbtd on an unknown firmware). Each writes
+# its rc to $BGD/<ap|br>; joined (bounded) before S6 / S8, and by teardown() so a release never races an acquire.
+# The bridge is the same shared one CarPlay arms on its own at plug: armed before the native 'start' it simply retries
+# its connect to spp.sock until the phone's SPP opens (bridge: connect ... retrying).
+BGD=""
+bg_rc(){ _bw=0; while [ ! -f "$BGD/$1" ] && [ "$_bw" -lt $(($2*4)) ]; do sleep 0.25; _bw=$((_bw+1)); done; cat "$BGD/$1" 2>/dev/null || echo 124; }
+if [ "$FAST" = 1 ] && [ "$MODE" = full ]; then
+  BGD=/tmp/.ndg_aa_bg.$$; rm -rf "$BGD"; mkdir -p "$BGD"
+  sec "S4+S7 started in the background (AA_FAST_START=1): shared AP + vbtd bridge, alongside S2/S3"
+  ( _r=1; for _try in 1 2; do
+      if run 45 sh "$NDG_MODS/android-auto/projection-ap.sh" acquire aa "$$" "$PJ_SSID" "$PJ_PSK" "$CH" "$STG/busybox" "$APH" && \
+         run 8 sh "$NDG_MODS/android-auto/projection-ap.sh" verify aa "$$"; then _r=0; break; fi
+      [ -f "$STOPF" ] && break
+      [ "$_try" = 1 ] && echo "### S4 shared AP not up after attempt 1 - retrying once" >>"$L"
+    done; echo "$_r" > "$BGD/ap" ) </dev/null >/dev/null 2>&1 &
+  ( run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES"; echo "$?" > "$BGD/br" ) </dev/null >/dev/null 2>&1 &
+fi
+
 # AA session type for the hub (contract in android-auto/_aa_session_watch.sh: /tmp/.ndg_aa_session = "<wired|wireless|none> <since> <updated>")
 [ -f "$NDG_MODS/android-auto/_aa_session_watch.sh" ] && ( sh "$NDG_MODS/android-auto/_aa_session_watch.sh" "$USB_ROOT" ) </dev/null >/dev/null 2>&1 &
 # (the maintainer): pulling the stick is no longer a kill switch (only logging stops); Stop (81), "Revert features" or a
@@ -211,6 +340,12 @@ sec "S2 inject helper into AppProjection"
 if grep -q ndg_aa_native.so /proc/$P/maps 2>/dev/null; then echo "  helper already loaded in pid $P" >>"$L"
 else
   chk_stop S2
+  # fast mode: never inject before uptime AA_FAST_MIN_UP (45 s): the app manager's one AppProjection restart came at ~37 s
+  # (an inject just before it died "alive=NO"). The AP and the bridge keep coming up in the background meanwhile.
+  if [ "$FAST" = 1 ] && [ "$(aa_uptime)" -lt "${AA_FAST_MIN_UP:-45}" ]; then
+    mark "S2 waiting until uptime ${AA_FAST_MIN_UP:-45}s before injecting (now $(aa_uptime)s; AppProjection may still be restarted once)"
+    _fm=0; while [ "$(aa_uptime)" -lt "${AA_FAST_MIN_UP:-45}" ] && [ "$_fm" -lt 60 ]; do chk_stop S2; sleep 1; _fm=$((_fm+1)); done
+  fi
   # stable pid + bounded retry: a refusal because the pid vanished re-resolves it (AppProjection restarted) and tries again
   aa_inject_stable AppProjection "$STG/ndg_inject" "$STG/ndg_aa_native.so" "${AA_INJECT_WAIT:-90}"; _irc=$?
   [ "$_irc" = 2 ] && chk_stop S2
@@ -223,23 +358,28 @@ grep -E "landmarks|RESOLVE|LANDMARK" "$NLOG" >>"$L" 2>/dev/null
 grep -q "landmarks VALIDATED" "$NLOG" || { mark "STOP: native landmarks not validated"; teardown landmarks; finish 6; }
 
 sec "S3 status + coldstart"
+if [ "$FAST" = 1 ]; then   # the same commands; this session's answer lines polled at 0.25 s instead of whole-file 1 s polls
+  _s3=$(nlc); send "$CMD" status; nl_wait "$_s3" "DeviceManager=0x|status: " 12
+  [ "$MODE" = wired ] || { _s3=$(nlc); send "$CMD" coldstart; nl_wait "$_s3" "coldstart: (NATIVE_COLD_START_READY|not needed|interface=|REFUSED)" 60; }
+else
 send "$CMD" status
 [ "$MODE" = wired ] || send "$CMD" coldstart; [ "$MODE" = wired ] || wait_log "$NLOG" "coldstart: (NATIVE_COLD_START_READY|not needed|interface=|REFUSED)" 15
+fi
 grep -q "DeviceManager=0x" "$NLOG" && mark "S3 AA native ready (DeviceManager present)" || mark "S3 WARN DeviceManager not seen yet"
-[ "${AA_VER16:-0}" = 1 ] && { send "$CMD" "ver16 on"; sleep 1; }
+[ "${AA_VER16:-0}" = 1 ] && { _s3=$(nlc); send "$CMD" "ver16 on"; settle "$_s3" "ver16"; }
 # AA size (DPI): taps 78/79/80 store the choice in /tmp/.ndg_aa_dpi (tmpfs); applied here, before the phone connects
-_dpi=$(tr -cd '0-9' < /tmp/.ndg_aa_dpi 2>/dev/null); [ -n "$_dpi" ] && { send "$CMD" "density $_dpi"; sleep 1; grep "density:" "$NLOG" 2>/dev/null | tail -n 1 >>"$L"; }
+_dpi=$(tr -cd '0-9' < /tmp/.ndg_aa_dpi 2>/dev/null); [ -n "$_dpi" ] && { _s3=$(nlc); send "$CMD" "density $_dpi"; settle "$_s3" "density:"; grep "density:" "$NLOG" 2>/dev/null | tail -n 1 >>"$L"; }
 # AA start-up behaviour (first-use notice + bring AA to the front). aastate logs the STORED notice flag before any phone
 # session (evidence: "1" = the car's own store says show it) and starts a 2 Hz state watch (aawatch lines in native.log).
 sv(){ sed -n "s/^$1=\([0-9]*\).*/\1/p" /tmp/.ndg_settings.conf 2>/dev/null | head -n 1; }
 AAO=$(sv AA_AUTO_OPEN); AAO=${AA_AUTO_OPEN:-${AAO:-0}}; ANS=$(sv AA_NOTICE_SKIP); ANS=${AA_NOTICE_SKIP:-${ANS:-0}}
-send "$CMD" aastate; sleep 1; probe_bg "76-after-native-helper"
+_s3=$(nlc); send "$CMD" aastate; settle "$_s3" "aastate: stored"; probe_bg "76-after-native-helper"
 if [ "$MODE" != selftest ] && [ "$ANS" = 1 ]; then send "$CMD" "notice skip"; else send "$CMD" "notice factory"; fi
 if [ "$MODE" != selftest ] && [ "$AAO" = 1 ]; then send "$CMD" "autoopen on ${AA_OPEN_DELAY:-4}"; else send "$CMD" "autoopen off"; fi
 # navigation priority (AA_NAV_FOCUS, 0 = stock): car navigation vs Android Auto (features/aa-nav-focus/README.md)
 ANF=$(sv AA_NAV_FOCUS); ANF=${AA_NAV_FOCUS:-${ANF:-0}}; [ "$MODE" = selftest ] && ANF=0
-. "$(dirname "$0")/_aa_navfocus.sh"; aa_nf_apply "$CMD" "$ANF"
-sleep 1; grep -E "AA start-up landmarks|navigation-focus landmarks|^.{15}aastate:|notice: |autoopen: |navfocus: " "$NLOG" 2>/dev/null | tail -n 7 >>"$L"
+_s3=$(nlc); . "$(dirname "$0")/_aa_navfocus.sh"; aa_nf_apply "$CMD" "$ANF"
+settle "$_s3" "navfocus: "; grep -E "AA start-up landmarks|navigation-focus landmarks|^.{15}aastate:|notice: |autoopen: |navfocus: " "$NLOG" 2>/dev/null | tail -n 7 >>"$L"
 grep -q "stored APP_PROJECTION_AA_INITPOPUP_SHOW" "$NLOG" 2>/dev/null && mark "S3 AA_NOTICE_SKIP=$ANS AA_AUTO_OPEN=$AAO; notice flag (PCL read in AppProjection): $(sed -n 's/.*stored APP_PROJECTION_AA_INITPOPUP_SHOW = \(.*\) ; notice patch.*/\1/p' "$NLOG" | tail -n 1)" \
   || mark "S3 AA_NOTICE_SKIP=$ANS AA_AUTO_OPEN=$AAO (helper without the start-up controls - AppProjection still has an older helper loaded?)"
 
@@ -263,12 +403,16 @@ chk_stop S4
 # log still said AP-ENABLED, and the phone then never got a WifiStartRequest). So: real rc (run returns it), then an
 # independent check that the AP really is up (wpa_supplicant + udhcpd alive, wlan0 in AP mode, our owner record); one retry.
 _apok=0
+if [ -n "$BGD" ]; then   # fast mode: started in the background after S1; join it (bounded)
+  _r=$(bg_rc ap 100); [ "$_r" = 0 ] && _apok=1 || echo "  background AP acquire rc=$_r" >>"$L"
+else
 for _try in 1 2; do
   if run 45 sh "$NDG_MODS/android-auto/projection-ap.sh" acquire aa "$$" "$PJ_SSID" "$PJ_PSK" "$CH" "$STG/busybox" "$APH" && \
      run 8 sh "$NDG_MODS/android-auto/projection-ap.sh" verify aa "$$"; then _apok=1; break; fi
   [ -f "$STOPF" ] && break
   [ "$_try" = 1 ] && mark "S4 shared AP not up after attempt 1 - retrying once"
 done
+fi
 [ "$_apok" = 1 ] || { chk_stop S4; mark "STOP: shared AP setup failed (see the projection-ap lines above)"; teardown ap-start; finish 7; }
 BSSID=$(tr 'A-F' 'a-f' < /sys/class/net/$W0/address 2>/dev/null)
 mark "S4 AP-ENABLED shared AP ready $PJ_SSID bssid=$(ndg_hash "$BSSID" mac) (AA owns a reference)"
@@ -322,13 +466,36 @@ sec "S7 inject + arm the vbtd SPP bridge (no vbtd restart)"
 V=$(pidof1 vbtd-51); [ -n "$V" ] || V=$(for p in /proc/[0-9]*; do [ "$(readlink $p/exe 2>/dev/null)" = /app/bin/vbtd-51 ] && echo ${p#/proc/}; done | head -1)
 [ -n "$V" ] || { mark "STOP: vbtd-51 not running"; teardown no-vbtd; finish 8; }
 echo "  vbtd-51 pid=$V smack=$(cat /proc/$V/attr/current 2>/dev/null)" >>"$L"
+if [ -n "$BGD" ]; then _r=$(bg_rc br 50); echo "  background bridge-ensure rc=$_r" >>"$L"; rm -rf "$BGD"; BGD=""   # fast: joined
+else
 run 45 sh "$NDG_MODS/android-auto/bridge-ensure.sh" "$STG" "$L" "$PROJ_VBT_HASHES"
+fi
 grep -q "bridge: armed for Android Auto + CarPlay" "$L" || { mark "STOP: vbtd bridge injection/validation/arm failed"; ndg_scrub < "$VLOG" >>"$L" 2>/dev/null; teardown bridge; finish 11; }
 mark "S7 shared vbtd bridge ARMED"
 
+if [ "$FAST" = 1 ]; then
+  # ---- S2b (fast mode): the phone reads AppProjection's services ONCE per session, at its first connection, so the shims
+  # that are switched on must be armed BEFORE ListenSPP (else no cluster turn-by-turn / no Maps battery % for the whole
+  # drive). payload.sh arms them; we only wait (bounded) - never inject them here (two injectors racing = double inject).
+  # Idea + measurements: Oldcustard 59baa46 (S2b gate) and 749aeda (wait for the EV_MODEL_OK line, not just the file).
+  _sg=0; _sgm=${AA_SHIM_WAIT:-40}; _sgs=""
+  while :; do
+    _t=$(shim_tbt); _e=$(shim_ev); _sgs="cluster-tbt=$_t ev-model=$_e"
+    case "$_t $_e" in *want*) ;; *) break;; esac
+    [ "$_sg" -ge "$_sgm" ] && break; [ "$_sg" = 0 ] && mark "S2b waiting up to ${_sgm}s for the Android Auto shims before ListenSPP ($_sgs)"
+    chk_stop S2b; sleep 1; _sg=$((_sg+1))
+  done
+  [ "$_sg" -gt 0 ] || [ "$_sgs" != "cluster-tbt=none ev-model=none" ] && mark "S2b shims before ListenSPP after ${_sg}s: $_sgs"
+  # guards: our helper still in AppProjection (a restart since S2 = start once more), the shared AP still ours
+  helper_check S2b
+  run 12 sh "$NDG_MODS/android-auto/projection-ap.sh" guard   # home client stopped again / our IP back (Oldcustard 59baa46 ap_guard)
+  run 8 sh "$NDG_MODS/android-auto/projection-ap.sh" verify aa "$$" || { mark "S2b shared AP no longer verified - re-acquiring once"
+    run 45 sh "$NDG_MODS/android-auto/projection-ap.sh" acquire aa "$$" "$PJ_SSID" "$PJ_PSK" "$CH" "$STG/busybox" "$APH" || { mark "STOP: shared AP lost before ListenSPP"; teardown ap-lost; finish 7; }; }
+fi
+
 sec "S8 vendor ListenSPP (Android Auto UUID) - phone: open Android Auto / reconnect BT now"
-_listen=0; _li=0; _lr=/tmp/.ndg_aa_listen.$$
-while [ "$_li" -lt 8 ]; do
+_listen=0; _li=0; _lr=/tmp/.ndg_aa_listen.$$; _lmax=8; [ "$FAST" = 1 ] && _lmax=$((8 + ${AA_SPP_READY_WAIT:-45}))
+while [ "$_li" -lt "$_lmax" ]; do
   T 1 dbus-send --session --type=method_call --print-reply --reply-timeout=700 --dest=org.bluez.Adapter.Adapter.v2_0_lge1 /lge1 \
     org.bluez.Adapter.Adapter.v2_0.ListenSPP string:"$AAUUID" string:"Android Auto" >"$_lr" 2>&1
   cat "$_lr" >>"$L"
@@ -339,7 +506,7 @@ while [ "$_li" -lt 8 ]; do
     fi
   fi
   [ -f "$STOPF" ] && break
-  sleep 0.25; _li=$((_li+1))
+  if [ "$_li" -lt 8 ]; then sleep 0.25; else sleep 1; fi; _li=$((_li+1))   # fast mode only gets past 8: vbtd adapter not ready yet
 done
 rm -f "$_lr"
 [ "$_listen" = 1 ] && mark "S8 ListenSPP accepted after ${_li} retries" || mark "S8 ListenSPP failed after ${_li} retries (see D-Bus replies)"
@@ -357,6 +524,7 @@ while [ $i -lt "$PJ_WAIT" ]; do
   done
   case "$got" in *PHONE_TCP_CONNECTED*) break;; esac
   [ -f "$STOPF" ] && { mark "STOP requested (81)"; break; }
+  [ "$FAST" = 1 ] && { helper_check S9; spp_keepalive; }
   sleep 1; i=$((i+1))
 done
 rm -f "$SNAP"

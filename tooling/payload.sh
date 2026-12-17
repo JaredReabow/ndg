@@ -368,7 +368,7 @@ _pvv=$(printf '%s' "$_ahs" | sed -n 's/.* -pvv:\(0x[0-9A-Fa-f]*\).*/\1/p' | tr '
 _gui=$(printf '%s' "$_ahs" | sed -n 's/.* -gui:\([0-9]\).*/\1/p')
 # vehicle codes (hidden-widgets/MODEL-SEGMENTATION.md, the launcher table of fw 260820/260128)
 case "$_pvv" in 0x55) _pc=AX;; 0x26) _pc=NE;; 0x37) _pc=CE;; 0x1d) _pc=CV;; 0x0d) _pc=OS;; 0x24) _pc=OSPE;; 0x09) _pc=AEPE;;
-  0x1c) _pc=SG2;; 0x56) _pc=SG2MY25;; 0x40) _pc=SK3;; 0x30) _pc=DE;; *) _pc="";; esac
+  0x0a) _pc=CD;; 0x1c) _pc=SG2;; 0x56) _pc=SG2MY25;; 0x40) _pc=SK3;; 0x30) _pc=DE;; *) _pc="";; esac
 [ -z "$_ct" ] && [ -n "$_pc" ] && { _ct=$_pc; _ctsrc="AppHomeScreen -pvv:$_pvv"; }
 [ -z "$_ct" ] && { _ct=$(sed -n 's/^CARTYPE=\([A-Za-z0-9]*\)$/\1/p' /tmp/.ndg_car.conf 2>/dev/null | head -n 1); _ctsrc="earlier plug this boot"; }
 [ -z "$_gui" ] && _gui=$(sed -n 's/^GUI=\([0-9]\)$/\1/p' /tmp/.ndg_car.conf 2>/dev/null | head -n 1)
@@ -461,6 +461,13 @@ fi
 # wireless Android Auto at plug (AA_WIRELESS_AUTO=1). 77 waits for AppProjection itself and keeps ONE instance.
 if [ "$AAEARLY" = 1 ]; then
   echo "AA_WIRELESS_AUTO=1: early receiver/AP startup is running alongside UI and CAN setup" >>"$L"
+  # the early start died (e.g. AppProjection restarted under it): start it once more here (Oldcustard 59baa46)
+  _aast=$(sed 's/^[^ ]* //' /tmp/.ndg_aa_status 2>/dev/null | head -n 1)
+  if ! ( . "$CODE/modules/android-auto/_aa_state.sh"; aa_owner_pid >/dev/null ); then
+    case "$_aast" in STOP:*)   # only a start that reported its stop; "no status yet" may still be starting (never race it)
+      ( AA_IF_RUNNING=keep PJ_PSK="$_psk" PJ_WAIT=86400 AA_WAIT_APP=180 sh "$CODE/modules/android-auto/wireless-start.sh" ) >/dev/null 2>&1 </dev/null &
+      echo "AA_WIRELESS_AUTO=1: the early start is gone ($_aast) - starting it again here" >>"$L";; esac
+  fi
 else
   # the USB cable: the helper in AppProjection for a size / notice / auto-open / navigation-priority choice (76 wired mode; no hotspot, no vbtd)
   _d=$(setv AA_DPI); _nf=$(setv AA_NAV_FOCUS); if { [ -n "$_d" ] && [ "$_d" != 240 ]; } || [ "$(setv AA_NOTICE_SKIP)" = 1 ] || [ "$(setv AA_AUTO_OPEN)" = 1 ] || { [ -n "$_nf" ] && [ "$_nf" != 0 ]; }; then

@@ -16,6 +16,7 @@ Item {
     // ---- settings (optimistic local copy; refreshed from /tmp/.ndg_settings.conf) ----
     property var set: ({ AA_WIRELESS_AUTO: 0, AA_DPI: 240 })
     property string aaStatus: ""
+    property string ssid: "InsterAA"     // the shared hotspot's name this boot (android-auto/projection-config.sh: <car>AA)
     property string pending: ""
     function km(m) { return m < 0 ? "--" : (m > 900 ? (m / 1000).toFixed(1) + " km" : m + " m") }
     function strip(s) { return String(s).replace(/^\S+ /, "") }           // drop the leading HH:MM:SS
@@ -42,7 +43,7 @@ Item {
                          : noWifi ? "This head unit has no Wi-Fi chip (PCB " + (hub.sup.pcb || "?") + "): no wireless; the settings below work over the cable"
                          : (sessKind === "wireless" || wl === "connected" || (!sessFresh && phoneOn) ? "Android Auto is running over the car's hotspot"
                          : (wl === "stopping" ? "Closing the hotspot and the Android Auto receiver"
-                         : (wlRunning ? (apUp ? "Hotspot InsterAA is on: open Android Auto on the phone (stuck? tap Restart)" : "Setting up the hotspot and the Android Auto receiver")
+                         : (wlRunning ? (apUp ? "Hotspot " + pg.ssid + " is on: open Android Auto on the phone (stuck? tap Restart)" : "Setting up the hotspot and the Android Auto receiver")
                          : (aaFail ? "Tap i for the step that stopped it, then Start again"
                          : (pg.set.AA_WIRELESS_AUTO === 1 ? "Starts by itself at the next plug-in" : "Parked, phone paired over Bluetooth: tap Start now")))))
     function readFile(path, cb) {
@@ -58,6 +59,7 @@ Item {
             if (s.AA_DPI !== undefined) pg.set = s
         })
         readFile("/tmp/.ndg_aa_status", function(t) { pg.aaStatus = t.replace(/\s+$/, "") })
+        readFile("/tmp/.ndg_aa_ssid", function(t) { var v = t.replace(/[^A-Za-z0-9._-]/g, ""); if (v !== "") pg.ssid = v })
         readFile("/tmp/.ndg_aa_session", function(t) {
             var p = String(t).trim().split(/\s+/)
             pg.sess = (p.length >= 3 && /^(wired|wireless|none)$/.test(p[0]))
@@ -99,7 +101,7 @@ Item {
     property real cw: (pg.width - 14 - 12) / 2          // 14 px right margin for the scrollbar
     property real cx2: cw + 12
     property int ch: 280
-    property int r1h: 380                // first row: the wireless card has four toggles
+    property int r1h: 428                // first row: the wireless card has five toggles
     Flickable { id: fl; x: 0; y: 0; width: pg.width; height: pg.height - 26; contentWidth: pg.width; contentHeight: Math.max(cards.y + cards.height, slotAA.y + slotAA.height) + 12; clip: true
                 flickableDirection: Flickable.VerticalFlick; boundsBehavior: Flickable.StopAtBounds
     Text { x: 0; y: 0; text: "Android Auto"; color: "#F4F5F6"; font.family: "HKMC_FONT_B"; font.pixelSize: 34 }
@@ -108,9 +110,9 @@ Item {
     Column { id: cards; x: 0; y: 52; spacing: 12
     // ---------------- wireless ----------------
     NdgCard {
-        width: pg.cw; height: pg.r1h; title: pg.noWifi ? "Android Auto" : "Wireless Android Auto"; note: pg.noWifi ? "no Wi-Fi on this head unit" : "hotspot InsterAA · 5 GHz"
+        width: pg.cw; height: pg.r1h; title: pg.noWifi ? "Android Auto" : "Wireless Android Auto"; note: pg.noWifi ? "no Wi-Fi on this head unit" : "hotspot " + pg.ssid + " · 5 GHz"
         accent: pg.phoneOn || pg.sessKind === "wired" || pg.sessKind === "wireless"
-        help: "Uses the car's own Android Auto receiver over the shared 5 GHz projection hotspot (InsterAA). Parked, phone paired over Bluetooth: tap Start now, then open Android Auto on the phone. While either wireless projection owns the hotspot, the car's own Wi-Fi client is off. Stop Android Auto leaves it up if CarPlay is active; otherwise Wi-Fi returns to normal. Pulling the stick does not stop it. A phone on the USB cable shows here as Connected (USB)."
+        help: "Uses the car's own Android Auto receiver over the shared 5 GHz projection hotspot (" + pg.ssid + "). Parked, phone paired over Bluetooth: tap Start now, then open Android Auto on the phone. While either wireless projection owns the hotspot, the car's own Wi-Fi client is off. Stop Android Auto leaves it up if CarPlay is active; otherwise Wi-Fi returns to normal. Pulling the stick does not stop it. A phone on the USB cable shows here as Connected (USB)."
         Row { x: 0; y: 0; spacing: 8; width: parent.width
             Text { id: wlT; color: pg.wlColor; font.family: "HKMC_FONT_B"; font.pixelSize: 28; text: pg.wlTitle; width: Math.min(implicitWidth, parent.width - 40); elide: Text.ElideRight }
             NdgProv { anchors.verticalCenter: wlT.verticalCenter; glyph: "i"; visible: pg.aaStatus !== ""; info: "Last step of the wireless start: " + pg.aaStatus } }
@@ -127,14 +129,15 @@ Item {
         // workarounds (the maintainer night): OFF by default, TBD whether needed at all
         Repeater {
             model: [ { k: "AA_NOTICE_SKIP", t: "Skip the first-use notice", n: "experimental; only if Android Auto doesn't open by itself" },
-                     { k: "AA_AUTO_OPEN", t: "Bring Android Auto to the front on connect", n: "experimental; only if Android Auto doesn't open by itself" } ]
-            Item { x: 0; y: (pg.noWifi ? 84 : 180) + index * 48; width: parent.width; height: 44
+                     { k: "AA_AUTO_OPEN", t: "Bring Android Auto to the front on connect", n: "experimental; only if Android Auto doesn't open by itself" },
+                     { k: "AA_FAST_START", t: "Fast wireless start", n: "on by default; off = the previous, slower step-by-step start", d: 1, w: 1 } ]
+            Item { x: 0; y: (pg.noWifi ? 84 : 180) + index * 48; width: parent.width; height: 44; visible: !(modelData.w === 1 && pg.noWifi)
                 Column { y: 0; width: parent.width - 100; spacing: 0
                     Text { width: parent.width; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 20; text: modelData.t }
                     Text { width: parent.width; elide: Text.ElideRight; color: "#B08A4A"; font.family: "HKMC_FONT_R"; font.pixelSize: 14; text: modelData.n } }
-                NdgToggle { x: parent.width - 86; y: 0; on: (pg.set[modelData.k] || 0) === 1; onToggled: pg.pick(modelData.k, on ? 0 : 1) } } }
+                NdgToggle { x: parent.width - 86; y: 0; on: (pg.set[modelData.k] === undefined ? (modelData.d || 0) : pg.set[modelData.k]) === 1; onToggled: pg.pick(modelData.k, on ? 0 : 1) } } }
         // the shared hotspot settings (channel, hide-name) now live on their own page (common to AA + CarPlay)
-        Rectangle { x: 0; y: pg.noWifi ? 184 : 278; width: 340; height: 44; radius: 22; color: aaProjMa.pressed ? "#243042" : "#1B2430"; border.color: "#3C5574"
+        Rectangle { x: 0; y: pg.noWifi ? 184 : 326; width: 340; height: 44; radius: 22; color: aaProjMa.pressed ? "#243042" : "#1B2430"; border.color: "#3C5574"
             Text { anchors.centerIn: parent; text: "Projection settings (hotspot, nav priority)  ›"; color: "#CFE0F2"; font.family: "HKMC_FONT_R"; font.pixelSize: 18 }
             MouseArea { id: aaProjMa; anchors.fill: parent; onClicked: if (pg.hub) pg.hub.page = "NdgProjection.qml" } }
     }

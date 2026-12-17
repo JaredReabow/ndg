@@ -17,8 +17,23 @@ aa_proc_age(){ _s=$(cat "$AA_PROC/$1/stat" 2>/dev/null) || return 1; [ -n "$_s" 
 # (echoes the last live pid, if any, so the caller may still try), 2 = $AA_PID_STOPF appeared.
 # Stable = the same pid with a readable status for STABLE_S s while we watch. Past early boot (uptime >= AA_BOOT_S,
 # default 150 s) a process that has already run STABLE_S s counts at once, so a warm start does not wait.
+# AA_FAST_START=1 (MODULES.conf android-auto, default 1; env overrides the setting): a pid this helper already confirmed
+# stable in this boot (any caller: wireless AA, EV model, cluster TBT, the vbtd bridge) is trusted at once while the SAME
+# process (pid + start time) still runs, instead of watching it another STABLE_S s (under uptime AA_BOOT_S the old rule
+# always paid a fresh 8 s: wireless.sh S0 then S2, and again in each arm.sh). Trusted only from uptime AA_FAST_MIN_UP
+# (45 s) on: the app manager's one restart of AppProjection was seen at ~37 s (inject "alive=NO"), so before that a
+# fresh watch is still required. AA_FAST_START=0: nothing read or written here, the old behaviour.
+AA_STABLE_CACHE=${AA_STABLE_CACHE:-/tmp/.ndg_aa_stable}
+aa_fast_on(){ _af=${AA_FAST_START:-$(sed -n 's/^AA_FAST_START=\([01]\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1)}; [ "${_af:-1}" = 1 ]; }
+aa_proc_start(){ _s=$(cat "$AA_PROC/$1/stat" 2>/dev/null) || return 1; _s=${_s##*) }; set -- $_s; [ $# -ge 20 ] || return 1; shift 19; echo "$1"; }
 aa_stable_pid(){
   _sn=$1; _ss=${2:-8}; _sm=${3:-90}; _sl=${4:-/dev/null}; _sw=0; _sp=""; _sseen=0
+  if aa_fast_on; then
+    _p=$(aa_pid_of "$_sn"); _su=$(aa_uptime)
+    if [ -n "$_p" ] && [ "${_su:-0}" -ge "${AA_FAST_MIN_UP:-45}" ] && aa_proc_ok "$_p" && \
+       [ "$(cat "$AA_STABLE_CACHE.$_sn" 2>/dev/null)" = "$_p $(aa_proc_start "$_p")" ]; then
+      echo "pid-wait: $_sn pid $_p already confirmed stable this boot (AA_FAST_START=1, uptime ${_su}s)" >>"$_sl"; echo "$_p"; return 0; fi
+  fi
   while :; do
     _p=$(aa_pid_of "$_sn")
     if [ -n "$_p" ] && aa_proc_ok "$_p"; then
@@ -29,6 +44,7 @@ aa_stable_pid(){
       _sa=$(aa_proc_age "$_p"); _su=$(aa_uptime)
       if [ $((_sw - _sseen)) -ge "$_ss" ] || { [ "${_su:-0}" -ge "${AA_BOOT_S:-150}" ] && [ "${_sa:-0}" -ge "$_ss" ]; }; then
         [ "$_sw" -gt 0 ] && echo "pid-wait: $_sn pid $_p stable (age ${_sa:-?}s, uptime ${_su:-?}s, waited ${_sw}s)" >>"$_sl"
+        aa_fast_on && echo "$_p $(aa_proc_start "$_p")" > "$AA_STABLE_CACHE.$_sn" 2>/dev/null
         echo "$_p"; return 0
       fi
     else
