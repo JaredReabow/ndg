@@ -7,8 +7,18 @@
 NDG_NO_SBUS=1 . "$(dirname "$0")/../_common.sh"   # no D-Bus needed here
 CONF="$USB_ROOT/ndg-settings.conf"; RAMC=/tmp/.ndg_settings.conf; PD=/tmp/.ndg_tap/aa
 [ -d "$PD" ] || { echo "REFUSED: $PD missing (payload.sh creates it at plug)" >>"$L"; exit 2; }
-newest(){ _b=-1; _v=""; for f in "$PD"/"$1"_*; do [ -f "$f" ] || continue; _a=$(stat -c %X "$f" 2>/dev/null || echo 0)
-  [ "$_a" -gt "$_b" ] 2>/dev/null && { _b=$_a; _v=${f##*/$1_}; }; done; printf '%s' "$_v" | tr -cd '0-9'; }   # newest atime
+# newest pick per key in ONE pass: one stat over every choice file + one awk (was a stat per file and a sed/tr per key:
+# ~400 processes, 9-25 s on the head unit, so a toggle seemed to do nothing for that long). Same rule as before: the
+# newest atime per key wins (strict >, glob order on a tie); keys without a choice file keep their RAM value.
+picks(){ { stat -c 'S %X %n' "$PD"/* 2>/dev/null; sed -n 's/^\([A-Z][A-Z0-9_]*=[0-9]*\).*/R \1/p' "$RAMC" 2>/dev/null; } | PCS_REAL="$PCS_REAL" awk '
+$1 == "S" { n = $3; sub(/.*\//, "", n); if (n !~ /^[A-Z][A-Z0-9_]*_[0-9]+$/) next
+  k = n; sub(/_[0-9]+$/, "", k); v = substr(n, length(k) + 2)
+  if (!(k in A) || $2 + 0 > A[k] + 0) { A[k] = $2; P[k] = v }
+  next }
+$1 == "R" { k = $2; sub(/=.*/, "", k); v = $2; sub(/^[^=]*=/, "", v); if (!(k in R)) R[k] = v }
+END { for (k in P) R[k] = P[k]
+  if (!("AA_PRECOND" in P) && ENVIRON["PCS_REAL"] != "") R["AA_PRECOND"] = ENVIRON["PCS_REAL"]
+  for (k in R) if (R[k] != "") print k "=" R[k] }' | sort; }
 get(){ sed -n "s/^$1=\([0-9]*\).*/\1/p" "$RAMC" 2>/dev/null | head -n 1; }
 PCS_REAL=""
 # >>> mod:aa-cluster-tbt
@@ -22,10 +32,8 @@ OLD_TBT=$(get AA_CLUSTER_TBT); OLD_PC=$(get AA_PRECOND); OLD_RICH=$(get AA_NAV_R
 [ -n "$PCS_REAL" ] && OLD_PC=$PCS_REAL
 # every KEY=digits already in the settings is kept (future keys too); keys with a choice file take the newest pick.
 # Comments in the stick file are not preserved (it is rewritten as KEY=value lines).
-KEYS=$( { sed -n 's/^\([A-Z][A-Z0-9_]*\)=[0-9]*.*/\1/p' "$RAMC" 2>/dev/null; ls "$PD" 2>/dev/null | sed -n 's/^\([A-Z][A-Z0-9_]*\)_[0-9]*$/\1/p'; } | sort -u )
-{ echo "# NDG settings - written by the hub $(date '+%Y-%m-%d %H:%M' 2>/dev/null). KEY=digits only."
-  for k in $KEYS; do v=$(newest $k); [ -z "$v" ] && [ "$k" = AA_PRECOND ] && v=$PCS_REAL; [ -n "$v" ] || v=$(get $k); [ -n "$v" ] && echo "$k=$v"; done; } > "$RAMC.tmp" && {
-  cp "$RAMC.tmp" "$CONF" 2>>"$L" && sync; echo "saved:" >>"$L"; cat "$RAMC.tmp" >>"$L"
+{ echo "# NDG settings - written by the hub $(date '+%Y-%m-%d %H:%M' 2>/dev/null). KEY=digits only."; picks; } > "$RAMC.tmp" && {
+  cp "$RAMC.tmp" "$RAMC.stick"   # what the stick gets (RAM may differ below)
   # >>> mod:aa-cluster-tbt
   # a stopped Maps preconditioning: a NEW pick of AA_PRECOND ends the stop; otherwise RAM keeps the override (0)
   if [ -n "$PCS_REAL" ]; then _npc=$(sed -n 's/^AA_PRECOND=\([0-9]*\).*/\1/p' "$RAMC.tmp" | head -n 1)
@@ -33,7 +41,9 @@ KEYS=$( { sed -n 's/^\([A-Z][A-Z0-9_]*\)=[0-9]*.*/\1/p' "$RAMC" 2>/dev/null; ls 
     else sed "s/^AA_PRECOND=[0-9]*/AA_PRECOND=0/" "$RAMC.tmp" > "$RAMC.pcs" && mv -f "$RAMC.pcs" "$RAMC.tmp"
       echo "Maps preconditioning: still stopped for this route (RAM AA_PRECOND=0, stick $PCS_REAL)" >>"$L"; fi; fi
   # <<< mod:aa-cluster-tbt
-  mv -f "$RAMC.tmp" "$RAMC"; }
+  # RAM first: the hub re-reads it every 2 s, so a toggle shows / takes effect now, not after the stick write
+  mv -f "$RAMC.tmp" "$RAMC"
+  cp "$RAMC.stick" "$CONF" 2>>"$L" && sync; echo "saved:" >>"$L"; cat "$RAMC.stick" >>"$L"; rm -f "$RAMC.stick"; }
 # TRY_UNTESTED may have changed: recompute this car's support tiers (RUN_* / EV_MODEL_OK in ndg_car.conf, the hub's json)
 [ -f "$NDG_MODS/core/_support.sh" ] && sh "$NDG_MODS/core/_support.sh" >>"$L" 2>&1
 DPI=$(get AA_DPI)
