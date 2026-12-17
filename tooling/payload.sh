@@ -18,6 +18,19 @@ HERE=$(pwd); CODE=$HERE
 # the unplug watchdogs grepped /proc/mounts for " $HERE ", never found it and tore the session down ~60 s after plug).
 # Computed ONCE: after an unplug a leftover mount dir would df to the parent filesystem.
 STICK_MNT=$(df -P "$HERE" 2>/dev/null | tail -n 1 | sed 's/.* //'); [ -n "$STICK_MNT" ] || STICK_MNT="$HERE"
+# RE-FIRE GUARD: usb2root keeps re-running payload.sh every few seconds for as long as the stick is in. The plug lock below is
+# only held while a session starts, so each re-fire after that used to start a new session that tore the running one down
+# (~every 2 min on the car: AA nav follower, N Sound, CAN decoder restarted). The session's unplug watcher only exits on a real
+# unplug, so while it lives this trigger is a re-fire, not a new plug.
+if [ "${NDG_RT:-0}" != 1 ] && [ "${NDG_SWITCHED:-0}" != 1 ] && [ "${NDG_RECON_ONLY:-0}" != 1 ]; then
+  _lw=$(cat /tmp/.ndg_live_watcher 2>/dev/null)
+  if [ -n "$_lw" ] && [ -d "/proc/$_lw" ] && tr '\0' ' ' <"/proc/$_lw/cmdline" 2>/dev/null | grep -q payload.sh; then
+    _n=$(cat /tmp/.ndg_refires 2>/dev/null); _n=$(( ${_n:-0} + 1 )); echo "$_n" > /tmp/.ndg_refires
+    _sd=$(cat /tmp/.ndg_session_dir 2>/dev/null)
+    [ "$_n" = 1 ] && [ -d "$_sd" ] && echo "@ $(cut -d' ' -f1 /proc/uptime 2>/dev/null) launcher ${NDG_LAUNCHER:-?} re-fired while this session runs -> ignored (count in /tmp/.ndg_refires; a real unplug ends watcher $_lw)" >>"$_sd/session.log"
+    exit 0
+  fi
+fi
 # BUILD SWITCH (core): a stick can carry several builds. The one in the root runs unless <root>/ndg-switch.conf
 # says BUILD=<id> and <root>/NDG-<id>/payload.sh exists: then that build runs instead, from its own folder (its own settings,
 # logs/* results). Switched from the hub (NDG Settings › Build, tap 47) or by editing the file; takes effect at the next plug.
@@ -449,6 +462,7 @@ if [ "$SUBRUN" != 1 ]; then
     [ -f /tmp/.ndg_canrec ] && : > /tmp/.ndg_canrec.pause
     echo "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) uptime $(cut -d' ' -f1 /proc/uptime): stick removed - logging stopped, CAN transmit stopped, everything else keeps running (reboot without the stick = factory)" > /tmp/.ndg_nolog/unplugged.txt
   ) >/dev/null 2>&1 </dev/null &
+  echo $! > /tmp/.ndg_live_watcher; rm -f /tmp/.ndg_refires
   echo "unplug watcher pid=$! (stick pulled => logging + CAN transmit stop; the rest keeps running from RAM)" >>"$L"
 cat > "$OUT/INDEX.txt" <<NDGIDX
 NDG plug session $TS  (${NDG_NAME:-NDG}, build $NDG_BUILD; one folder per plug in logs/; recordings in ../../recordings/)
