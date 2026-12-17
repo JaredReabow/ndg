@@ -90,9 +90,14 @@ architecture-independent and map onto NDG's full mode (ported in the companion c
 ## Recommended path (starts safe)
 1. **Self-test first:** `NDG_AA_MODE=selftest` (the hidden "Wireless AA: native receiver self-test" hub row, or run
    `wireless.sh` by hand). Injects the receiver, checks `:5288` opens on `127.0.0.1`, **no Wi-Fi change, no phone**,
-   ~1 min, RAM-only. Confirms the core mechanism on this car before anything else.
-2. **Full mode:** if the self-test passes, `AA_WIRELESS_AUTO=1` (or the "77" hub row). Pair the phone over
-   Bluetooth first; it then joins the NDG hotspot.
+   ~1 min, RAM-only. Confirms the **receiver core** (inject → landmarks → factory `TcpServer` binds `:5288`) on this
+   car. **It does _not_ exercise the SPP hardening:** selftest is S0–S3b and returns at `finish 0` (`wireless.sh`
+   ~line 216) *before* `register_spp` (~line 302) and the S9 keepalive, which live in the full-mode path only. A
+   passing self-test says nothing about the cold-boot `ListenSPP` poll or the keepalive.
+2. **Full mode** = the only mode that runs the SPP hardening: `AA_WIRELESS_AUTO=1` (or the "77" hub row), car parked,
+   phone BT-paired first; it then joins the NDG hotspot. This is where S6/S7 (native start + vbtd arm), `register_spp`
+   (S8 cold-boot poll) and the S9 keepalive run — watch the session's `aa-wireless-*` dir for `native.log`/`vbtd.log`
+   and the `S6`/`S7`/`S8`/`S9` marks. **Both the cold-boot race fix and the keepalive are still UNTESTED on car.**
 3. **If full mode is flaky:** apply the field fixes above (companion commit) and consult Fidel10 `docs/12`/`16`.
 
 ## References
