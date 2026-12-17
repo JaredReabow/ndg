@@ -72,6 +72,12 @@ ap_down(){
 ap_country(){ _c=${PROJ_COUNTRY:-$(cat /tmp/.ndg_ap_country 2>/dev/null)}; case "$_c" in [A-Z][A-Z]) echo "$_c";; *) echo PT;; esac; }
 # a home-Wi-Fi client unit that some installs add (wifi-connect.service; not part of NDG) would take wlan0 back from the
 # AP: stop it while a projection owns the radio (Oldcustard 59baa46 ap_guard). Absent unit = nothing happens.
+# udhcpd for the AP ($bb = the stick's busybox when there is one); pid in $ROOT/udhcpd.pid
+dhcp_up(){
+  if [ -x "${bb:-}" ]; then "$bb" udhcpd -f "$ROOT/udhcpd.conf" >>"$ROOT/dhcp.log" 2>&1 &
+  elif command -v udhcpd >/dev/null 2>&1; then udhcpd -f "$ROOT/udhcpd.conf" >>"$ROOT/dhcp.log" 2>&1 &
+  else echo "no udhcpd binary available"; return 1; fi
+  echo $! > "$ROOT/udhcpd.pid"; }
 client_guard(){ command -v systemctl >/dev/null 2>&1 || return 0
   tmo 3 systemctl is-active wifi-connect.service >/dev/null 2>&1 || return 0
   tmo 10 systemctl stop wifi-connect.service >/dev/null 2>&1; echo "ap: stopped wifi-connect.service (a home-Wi-Fi client would take wlan0 back)"; }
@@ -110,7 +116,7 @@ network={
 EOF
   chmod 600 "$ROOT/wpa.conf"; chmod 700 "$ROOT"
   : > "$ROOT/wpa.log"
-  wpa_supplicant -Dnl80211 -i"$WLAN" -c"$ROOT/wpa.conf" >>"$ROOT/wpa.log" 2>&1 & echo $! > "$ROOT/wpa.pid"
+  wpa_supplicant -t -Dnl80211 -i"$WLAN" -c"$ROOT/wpa.conf" >>"$ROOT/wpa.log" 2>&1 & echo $! > "$ROOT/wpa.pid"
   n=0; while [ "$n" -lt 40 ]; do   # up to 10 s
     grep -q AP-ENABLED "$ROOT/wpa.log" 2>/dev/null && break
     kill -0 "$(cat "$ROOT/wpa.pid")" 2>/dev/null || { echo "wpa_supplicant exited: $(tail -n 8 "$ROOT/wpa.log")"; return 1; }
@@ -119,10 +125,12 @@ EOF
   grep -q AP-ENABLED "$ROOT/wpa.log" 2>/dev/null || { echo "wpa_supplicant did not report AP-ENABLED within 10 s: $(tail -n 4 "$ROOT/wpa.log" | tr '\n' ' ')"; return 1; }
   echo "ap: AP-ENABLED (+$(el)s)"
   printf 'start 10.10.0.10\nend 10.10.0.50\ninterface %s\nlease_file %s/leases\nopt router %s\nopt dns %s\nopt subnet 255.255.255.0\nopt lease 3600\n' "$WLAN" "$ROOT" "$IP" "$IP" > "$ROOT/udhcpd.conf"
-  if [ -x "$bb" ]; then "$bb" udhcpd -f "$ROOT/udhcpd.conf" >>"$ROOT/dhcp.log" 2>&1 &
-  elif command -v udhcpd >/dev/null 2>&1; then udhcpd -f "$ROOT/udhcpd.conf" >>"$ROOT/dhcp.log" 2>&1 &
-  else echo "no udhcpd binary available"; return 1; fi
-  echo $! > "$ROOT/udhcpd.pid"
+  # udhcpd exits at once when $IP is missing from wlan0, and the car's own Wi-Fi client can flush it between
+  # AP-ENABLED and here: the phone then joins the AP but never gets an address (WifiConnectStatus -11).
+  # Re-add it right before udhcpd; the guard restarts a udhcpd that died later. (Oldcustard 0540683)
+  ip -4 addr show "$WLAN" 2>/dev/null | grep -q "inet $IP/" || { ip addr add "$IP/24" dev "$WLAN" 2>/dev/null; echo "ap: re-added $IP on $WLAN before udhcpd (flushed after AP-ENABLED)"; }
+  printf '%s\n' "$bb" > "$ROOT/udhcpd.bb"
+  dhcp_up || return 1
   sleep 0.25; kill -0 "$(cat "$ROOT/udhcpd.pid")" 2>/dev/null || { echo "udhcpd exited: $(tail -n 4 "$ROOT/dhcp.log" 2>/dev/null | tr '\n' ' ')"; return 1; }
   iptables -I INPUT 1 -i "$WLAN" -p udp --dport 67 -j ACCEPT 2>/dev/null
   printf '%s\n' "$ssid" > "$ROOT/ssid"; printf '%s\n' "$psk" > "$ROOT/psk"; printf '%s\n' "$ch" > "$ROOT/channel"
@@ -153,6 +161,9 @@ case "$1" in
     [ -f "$ROOT/wpa.pid" ] || { echo "guard: no shared AP up"; exit 0; }
     client_guard
     ip -4 addr show "$WLAN" 2>/dev/null | grep -q "inet $IP/" || { ip addr add "$IP/24" dev "$WLAN" 2>/dev/null; echo "guard: re-added $IP on $WLAN (another client flushed it)"; }
+    # a dead udhcpd = the phone can join but gets no address (Oldcustard 0540683)
+    if [ -f "$ROOT/udhcpd.conf" ] && ! kill -0 "$(cat "$ROOT/udhcpd.pid" 2>/dev/null)" 2>/dev/null; then
+      bb=$(cat "$ROOT/udhcpd.bb" 2>/dev/null); dhcp_up && echo "guard: restarted udhcpd (it had exited: $(tail -n 2 "$ROOT/dhcp.log" 2>/dev/null | tr '\n' ' '))"; fi
     exit 0;;
   verify)
     [ "$#" -ge 2 ] || usage; owner=$2; opid=${3:-}

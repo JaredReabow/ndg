@@ -525,6 +525,8 @@ while [ $i -lt "$PJ_WAIT" ]; do
   case "$got" in *PHONE_TCP_CONNECTED*) break;; esac
   [ -f "$STOPF" ] && { mark "STOP requested (81)"; break; }
   [ "$FAST" = 1 ] && { helper_check S9; spp_keepalive; }
+  # every 6 s: home client stopped again, our IP back, a dead udhcpd restarted (Oldcustard 0540683)
+  [ $((i % 6)) -eq 5 ] && sh "$NDG_MODS/android-auto/projection-ap.sh" guard 2>&1 | grep -v "^guard: no shared AP" >>"$L"
   sleep 1; i=$((i+1))
 done
 rm -f "$SNAP"
@@ -551,6 +553,7 @@ case "$got" in
       s=0; while [ $s -lt "$PJ_HOLD" ]; do sleep 2; s=$((s+2)) # : no longer ends on unplug (Stop / reboot do)
         [ -d "/proc/$P" ] || break
         [ $((s % 10)) = 0 ] || { [ -f "$STOPF" ] && break; continue; }
+        sh "$NDG_MODS/android-auto/projection-ap.sh" guard 2>&1 | grep "^guard: re" >>"$L"   # every 10 s while held (Oldcustard 0540683)
         _na=$(grep -c "NOTICE_ANSWERED" "$NLOG" 2>/dev/null); [ "${_na:-0}" -gt "${_nb:-0}" ] && { _nb=$_na; sleep 2; probe "76-notice-answered#$_na"; ndg_scrub_cp "$NLOG" "$OUT/native.log"; dltgrab "notice answered"; }
         newlines | grep -q "bridge: closed\|ending native session" && break; [ -f "$STOPF" ] && break; done
       teardown "hold ended after ${s}s"; mark "session ended" ) >/dev/null 2>&1 </dev/null &

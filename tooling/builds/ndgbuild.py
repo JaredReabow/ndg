@@ -381,7 +381,14 @@ def assemble(bid, dest, quiet=False):
                 if s.encode() in data:
                     hits.append("PERSONAL %r in %s" % (s if not isbin else s[:4] + "…", rel))
     # ndg-private.conf may sit on the owner's own stick (never in a zip: zips are assembled into an empty temp dir)
-    fail += hits
+    # builds.conf `traces = warn`: a minimal build keeps names of excluded modules in shared comments/labels; report them,
+    # don't fail. Personal data always fails. (gschuurman 72da4af)
+    warn = [h for h in hits if h.startswith("trace of")] if bc.get("traces", "fail") == "warn" else []
+    fail += [h for h in hits if h not in warn]
+    if warn:
+        say("  WARN %d trace(s) of excluded modules (traces = warn for this build; first 5):" % len(warn))
+        for w in warn[:5]:
+            say("       " + w)
     # ---- 6. registry coverage ----
     known = set(s for m in mods for s, _ in m["files_l"])
     for d, pat in (("modules", re.compile(r'^modules/[^/]+/([0-9]+-.*\.sh|_.*\.sh|Ndg.*\.(qml|js)|hs_tile_inject\.qml|.*\.qml)$')), ("bin", None)):
@@ -402,7 +409,7 @@ def assemble(bid, dest, quiet=False):
     for f in fail:
         say("  FAIL " + f)
     if not fail:
-        say("  OK   all checks (syntax, md5, needs, traces, personal data)")
+        say("  OK   all checks (syntax, md5, needs, %s, personal data)" % ("traces as warnings" if warn else "traces"))
     return not fail, ver, bc
 
 
