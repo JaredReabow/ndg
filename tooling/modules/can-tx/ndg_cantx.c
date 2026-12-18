@@ -238,6 +238,10 @@ static const char *P_CANJSON = "/tmp/.ndg_can.json", *P_CANALL = "/tmp/.ndg_cana
  * Soul ... are 2D-family too, and their meaning of 0x115/0x227/0x558 is unverified). CARCODE comes from ndg_canrx, which
  * takes it from payload.sh (MICOM dmesg "Car Type : AX" or AppHomeScreen -pvv:0x55). Unknown car type = refused. */
 static int setting_int(const char *key, int def);
+/* AA_TBT_FORCE_CLASSIC=1 (beckershoff e8e5a55, diagnostic, read live): on an opted-in 3D-High car the cluster frames go out
+   as the classic IDs 0x115 / 0x123 / 0x1E7, text TP 0x49B and lanes TP 0x4E1 + 0x4CF, untranslated, and nav-follow builds
+   the 2D frame set (no 3D-only codes, cards or HUD list). The precond relay and the route state 0x0C7 stay translated. */
+static int force_classic(void){ return setting_int("AA_TBT_FORCE_CLASSIC",0)==1; }
 /* later (the maintainer): another car with the Inster's message set may TRY the Inster frames when its owner opted in
  * (stick setting TRY_UNTESTED=1, "Try it anyway" in the hub). That is the 2D family and 3D-Low: AppNavi builds the SAME
  * classic messages for canDBGen < 2 (2D, 3DLow) and switches to other IDs only for >= 2 (3DHigh). Logged as untested. */
@@ -249,11 +253,12 @@ static int is_inster_json(const char *j){
 /* (the maintainer: "if we can theorize 3d can messages then include ... label them untested, even more untested"):
  * 3D-High cars (Ioniq 5/6, EV6). AppNavi's own >= 2 branch sends the same content under other IDs with swapped byte /
  * nibble order (Ghidra, features/can-tx/3D-HIGH-TX.md). We build the Inster frame as always, check it with the same
- * rules, then translate it (to3g). Needs TWO opt-ins: TRY_UNTESTED=1 and TRY_3D_CAN=1. Never tried on any car. */
+ * rules, then translate it (to3g). Needs TWO opt-ins: TRY_UNTESTED=1 and TRY_3D_CAN=1. Owner-tested since on an IONIQ 6
+ * (fw 260319: cluster TBT) and an EV6 (fw 260128: route / turns on the cluster, preconditioning). */
 static int is_3d_json(const char *j){ return j && strstr(j,"\"CARFAM\":\"3DH\"") && setting_int("TRY_UNTESTED",0) == 1 && setting_int("TRY_3D_CAN",0) == 1; }
 static int tx_car_ok(const char *j){ return is_inster_json(j) || is_3d_json(j); }
 static const char *carword(const char *j){
-  if (is_3d_json(j)) return "3D-High car: THEORETICAL translated frames (TRY_UNTESTED=1 + TRY_3D_CAN=1), never tried on any car";
+  if (is_3d_json(j)) return "3D-High car: translated frames (TRY_UNTESTED=1 + TRY_3D_CAN=1; reverse engineered, owner-tested on an IONIQ 6 and an EV6)";
   if (!is_inster_json(j)) return "NOT an Inster or an opted-in car (needs CARFAM 2D + CARCODE AX, or TRY_UNTESTED=1 on 2D/3DL, or both opt-ins on 3DH)";
   return (is_ax_json(j) && strstr(j,"\"CARFAM\":\"2D\"")) ? "Inster (AX, 2D)" : "untested 2D/3DL car (not an Inster; TRY_UNTESTED=1)"; }
 /* Inster (classic) frame -> the 3D-High frame AppNavi sends for the same content (canDBGen >= 2 branch). 0 = no translation.
@@ -272,7 +277,15 @@ static uint16_t to3g(uint16_t id, const uint8_t c[8], uint8_t n[8]){
     if (c[0]==0x09){ n[6]=(uint8_t)((c[6]>>4)|0xF0); n[7]=(uint8_t)(c[7]<<4); return 0x4CC; }   /* route end */
     if (c[0]==0x02 || c[0]==0x08){ n[7]=0; return 0x4CC; }                                        /* no turn / no route */
     n[4]=c[5]; n[5]=c[4];                                                                         /* distance little-endian */
-    if (c[6]>>4){ n[6]=(uint8_t)((c[6]>>4)|0xF0); n[7]=(uint8_t)(c[7]<<4); n[3]=0xFF; }          /* km */
+    if (c[0]!=0x19 && c[0]!=0x0D && !(c[0]>=0x1F && c[0]<=0x21) && c[0]!=0x71 && setting_int("AA_TBT_FAR3D",0)==1){
+      /* AA_TBT_FAR3D=1 (beckershoff 18249fe, from the IONIQ 5's own nav on fw 260128): far distance in 100 m steps,
+         TYPE 00 00 FF <m/100> 00 F1 <tens of metres << 4>, no direction (550 m = 05 00 F1 50, 4.9 km = 31 00 F1 00). The
+         default (0) is the km form F<unit> + tenths that the IONIQ 6 capture (fw 260319) showed, e.g. 1.7 km = 01 00 F1 70. */
+      unsigned long m = (c[6]>>4) ? (((unsigned long)c[4]<<8)|c[5])*1000UL + (unsigned long)(c[7]&0x0F)*100UL
+                                  : (((unsigned long)c[4]<<8)|c[5]);
+      unsigned long h = m/100UL; if (h>255UL) h=255UL;
+      n[3]=0xFF; n[4]=(uint8_t)h; n[5]=0; n[6]=0xF1; n[7]=(uint8_t)(((m/10UL)%10UL)<<4); }
+    else if (c[6]>>4){ n[6]=(uint8_t)((c[6]>>4)|0xF0); n[7]=(uint8_t)(c[7]<<4); n[3]=0xFF; }          /* km */
     else { n[7]=0;
       if (c[0]==0x19 || c[0]==0x0D || (c[0]>=0x1F && c[0]<=0x21)) n[6]=0;                         /* near metres */
       else if (c[0]==0x71) n[6] = c[3]==0xFF ? 0xF0 : 0;
@@ -541,7 +554,7 @@ static void interlock(il_t *r){
   if (j){ r->fam2d = strstr(j,"\"CARFAM\":\"2D\"")!=NULL; r->inster = is_inster_json(j); r->car3d = !r->inster && is_3d_json(j); }   /* identity: read even if the file is stale (it does not change) */
 #define ADD(...) do{ size_t _l=strlen(w); snprintf(w+_l,n-_l,__VA_ARGS__); }while(0)
   if (j && r->inster && !(is_ax_json(j) && r->fam2d)) ADD("UNTESTED 2D/3DL car, not an Inster (TRY_UNTESTED=1); ");
-  if (r->car3d) ADD("THEORETICAL 3D-High translation, never tried (TRY_UNTESTED=1 + TRY_3D_CAN=1); ");
+  if (r->car3d) ADD("3D-High translation (TRY_UNTESTED=1 + TRY_3D_CAN=1; reverse engineered, owner-tested on an IONIQ 6 and an EV6); ");
   if (!j || !a){ ADD("NO-DATA: %s missing (is ndg_canrx running?)", !j?pj:pa); free(j); free(a); return; }
   if (aj>FRESH_MS || aa>FRESH_MS){ ADD("STALE: can.json %ldms canall.json %ldms (>%d)", aj, aa, FRESH_MS); free(j); free(a); return; }
   ADD("files %ld/%ldms", aj, aa); r->fresh=1;
@@ -915,10 +928,11 @@ static int tx(uint16_t id, const uint8_t d[8], const char *what, int need_il){
   if (g_follow && !(id==ID_NAV||id==ID_BAR||id==ID_DEST||id==ID_PCST||id==ID_PCDT||id==ID_LIST1||id==ID_LIST2||id==ID_HUDLIST||id==ID_PATTERN||id==ID_RSTART)){ logf_("REFUSED id=0x%03X [%s] %s: nav-follow may only send 0x115/0x123/0x1E7/0x507/0x3CA (+TP 0x49B), the Maps precond relay 0x227/0x558 and on 3D-High 0x63E/0x642/0x4DF",id,hx,what); return 3; }
   if ((id==ID_HUDLIST||id==ID_PATTERN||id==ID_RSTART) && !g_follow){ logf_("REFUSED id=0x%03X [%s] %s: 3D-High nav-follow frame, nav-follow only",id,hx,what); return 3; }
   il_t il; interlock(&il); snprintf(il_last,sizeof il_last,"%s",il.why);
+  int cls = il.car3d && force_classic() && id!=ID_PCST && id!=ID_PCDT;   /* AA_TBT_FORCE_CLASSIC: this frame goes out untranslated */
   if ((id==ID_CLUSTER||id==ID_ICON) && il.fresh && !il.fam2d && !il.car3d){ logf_("REFUSED id=0x%03X [%s] %s: Ioniq 5 test ID: needs a 3D-High car and both opt-ins (TRY_UNTESTED=1 + TRY_3D_CAN=1)",id,hx,what); write_status(il.why); return 3; }
   if ((id==ID_CLUSTER||id==ID_ICON) && il.fam2d){ logf_("REFUSED id=0x%03X [%s] %s: Ioniq 5 test ID on an Inster (CARFAM 2D): 0x4E8 is the Inster's live radio-text ID, 0x4CC unknown here",id,hx,what); write_status(il.why); return 3; }
   if ((id==ID_HUDLIST||id==ID_PATTERN||id==ID_RSTART) && (il.fam2d || !il.car3d)){ logf_("REFUSED id=0x%03X [%s] %s: 3D-High only (ndg_canrx does not report an opted-in 3D-High car)",id,hx,what); write_status(il.why); return 3; }
-  if (id==ID_NAV && (d[0]==NAV_DEST_CODE || d[0]==0x49 || !memcmp(d,NAV_ARRIVED,8)) && !il.car3d){ logf_("REFUSED id=0x115 [%s] %s: the destination flag 70 / arrival 03 / right U-turn 49 are AppNavi's 3D-High frames (0x4CC) only",hx,what); return 3; }
+  if (id==ID_NAV && (d[0]==NAV_DEST_CODE || d[0]==0x49 || !memcmp(d,NAV_ARRIVED,8)) && (!il.car3d || cls)){ logf_("REFUSED id=0x115 [%s] %s: the destination flag 70 / arrival 03 / right U-turn 49 are AppNavi's 3D-High frames (0x4CC) only%s",hx,what,cls?" (AA_TBT_FORCE_CLASSIC=1 sends 0x115 as is)":""); return 3; }
   if (g_follow){ aanav_t n; char fw[400]; int pcid = (id==ID_PCST||id==ID_PCDT) && !g_rs; int fo = pcid ? pc_follow_ok(&n,fw,sizeof fw) : follow_ok(&n,fw,sizeof fw);
     if (need_il && !fo){ logf_("REFUSED id=0x%03X [%s] %s: %s interlock: %s",id,hx,what,pcid?"PRECOND-RELAY":"NAV-FOLLOW",fw); write_status(fw); return 4; }
     snprintf(g_follow_why,sizeof g_follow_why,"%s%s",need_il?"":"[exempt clear] ",fw); snprintf(il.why,sizeof il.why,"%s",g_follow_why); }
@@ -928,14 +942,15 @@ static int tx(uint16_t id, const uint8_t d[8], const char *what, int need_il){
     char tw[700]; snprintf(tw,sizeof tw,"%s | %s",need_il?"data fresh, 2D, moving allowed":"[exempt cancel]",il.why); snprintf(il.why,sizeof il.why,"%s",tw); }
   else if (need_il && !il.ok){ logf_("REFUSED id=0x%03X [%s] %s: NOT PARKED/DATA: %s",id,hx,what,il.why); write_status(il.why); return 4; }
   if (inster_id(id) && !il.inster && !il.car3d){ logf_("REFUSED id=0x%03X [%s] %s: Inster-only frame and ndg_canrx does not report %s",id,hx,what,il.fam2d?"CARCODE AX (a 2D car that is not an Inster; TRY_UNTESTED=1 lets its owner try)":"CARFAM 2D + CARCODE AX"); write_status(il.why); return 3; }
-  if (il.car3d && id==ID_LIST2){ logf_("3D-THEORY 0x3CA [%s] %s: not sent on 3D-High (AppNavi's canDBGen>=2 branch sends the list as one 0x63E, from 0x507)",hx,what); return 0; }
+  if (il.car3d && !cls && id==ID_LIST2){ logf_("3D-THEORY 0x3CA [%s] %s: not sent on 3D-High (AppNavi's canDBGen>=2 branch sends the list as one 0x63E, from 0x507)",hx,what); return 0; }
   rate_wait(id);
   { int k=idx_of(id); if (k>=0) last_id[k]=mono_ms(); }
   uint16_t wid=id; uint8_t w[8]; memcpy(w,d,8);
-  if (il.car3d && inster_id(id)){ wid=to3g(id,d,w);
+  if (il.car3d && inster_id(id) && !cls){ wid=to3g(id,d,w);
     if (!wid){ logf_("REFUSED id=0x%03X [%s] %s: no 3D-High translation for this ID",id,hx,what); return 3; }
     snprintf(hx,sizeof hx,"%02X %02X %02X %02X %02X %02X %02X %02X",w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7]);
-    logf_("3D-THEORY 0x%03X -> 0x%03X [%s] (AppNavi canDBGen>=2 layout; untested)",id,wid,hx); }
+    logf_("3D-THEORY 0x%03X -> 0x%03X [%s] (AppNavi canDBGen>=2 layout)",id,wid,hx); }
+  else if (il.car3d && inster_id(id)) logf_("3D-CLASSIC 0x%03X [%s] sent as is (AA_TBT_FORCE_CLASSIC=1, diagnostic)",id,hx);
   /* nav-follow's route state may put exactly AppNavi's two 0x0C7 frames on the wire and nothing else (Oldcustard 9fe2273):
      3D-High only, ff 00 00 20 .. (route active, no station) / ff 00 00 00 .. (no route) */
   if (g_rs){ static const uint8_t RS_ON[8]={0xFF,0,0,0x20,0,0,0,0}, RS_OFF[8]={0xFF,0,0,0,0,0,0,0};
@@ -965,25 +980,29 @@ static int tx_tp(uint16_t id, const uint8_t *p, int n, const char *what, int nee
   if (!tp_allowed(id)){ logf_("REFUSED TP id=0x%03X %s: TP ID NOT IN HARD-CODED TP ALLOWLIST {0x49B, 0x4E1, 0x4CF}",id,what); return 3; }
   if (!tp_ok(id,p,n,&why)){ logf_("REFUSED TP id=0x%03X [%s] %s: %s",id,hx,what,why); return 8; }
   il_t il; interlock(&il); snprintf(il_last,sizeof il_last,"%s",il.why);
+  int x3 = il.car3d && !force_classic();                         /* 3D-High wire IDs (0x6E7 / 0x680 / 0x681); else classic */
   /* the clears (empty street / destination / list names, the empty lane strip): exempt like the 0x115 clear */
   int empty = lane ? !memcmp(p,LANE_CLEAR,LANE_TP_N) : n==4 ? (!memcmp(p,TP_DEST_EMPTY,4) || !memcmp(p,TP_CARD_EMPTY,4)) : n==3;
   int card3 = !lane && p[0]==0xF2 && ((n==4 && !memcmp(p,TP_CARD_EMPTY,4)) || (n>=9 && (n&1)));             /* the 3D-High TBT card shape (Oldcustard 2182193) */
-  if (card3 && (!g_follow || !il.car3d || il.fam2d)){ logf_("REFUSED TP id=0x%03X [%s] %s: the F2 TBT card is nav-follow + 3D-High only",id,hx,what); return 3; }
-  if (lane && il.car3d && !empty){                               /* 3D-High lane icons: the compass codes only (Oldcustard 58d39cb) */
+  int cardclr = card3 && n==4;                                   /* its clear still goes out on 0x6E7 after a switch to AA_TBT_FORCE_CLASSIC */
+  if (cardclr && il.car3d) x3=1;
+  if (card3 && (!g_follow || !x3 || il.fam2d)){ logf_("REFUSED TP id=0x%03X [%s] %s: the F2 TBT card is nav-follow + 3D-High only",id,hx,what); return 3; }
+  if (lane && x3 && !empty){                               /* 3D-High lane icons: the compass codes only (Oldcustard 58d39cb) */
     for (int i=0;i<p[1] && i<8;i++) for (int k=0;k<3;k++){ uint8_t ic=p[0x13+3*i+k];
       if (ic && !((ic>=1 && ic<=8) || ic==0x10 || ic==0x12)){ logf_("REFUSED TP id=0x%03X [%s] %s: 3D-High lane icon code must be 1..8 (compass) or 0x10/0x12 (straight+right lane)",id,hx,what); return 8; } } }
   if (g_follow){ aanav_t nn; char fw[400]; if (!follow_ok(&nn,fw,sizeof fw) && (!empty || need_il)){ logf_("REFUSED TP id=0x%03X [%s] %s: NAV-FOLLOW interlock: %s",id,hx,what,fw); write_status(fw); return 4; }
     snprintf(il.why,sizeof il.why,"%s%s",empty&&!need_il?"[exempt clear] ":"",fw); }     /* text is never exempt, only its clear */
   else if (need_il && !il.ok){ logf_("REFUSED TP id=0x%03X [%s] %s: NOT PARKED/DATA: %s",id,hx,what,il.why); write_status(il.why); return 4; }
   uint8_t q[LANE_TP_N+3];
-  if (!lane && il.car3d && n>3 && p[0]==0xF4 && !p[n-1] && !p[n-2]){   /* 3D-High destination text: AppNavi drops the last 2 bytes */
+  if (!lane && x3 && n>3 && p[0]==0xF4 && !p[n-1] && !p[n-2]){   /* 3D-High destination text: AppNavi drops the last 2 bytes */
     memcpy(q,p,n); n = n==4 ? 3 : n-2; p=q; tp_hex(p,n,hx,0); }
   if (!il.inster && !il.car3d){ logf_("REFUSED TP id=0x%03X %s: Inster-only and ndg_canrx does not report CARFAM 2D + CARCODE AX (or an opted-in car)",id,what); return 3; }
   rate_wait(id); { int k=idx_of(id); last_any=mono_ms(); if (k>=0) last_id[k]=last_any; } rate_commit();
-  if (lane) self_add(il.car3d ? (id==ID_TP_LANE1?0x680:0x681) : id, p);   /* the capture keeps a lane frame's first 8 bytes */
+  if (lane) self_add(x3 ? (id==ID_TP_LANE1?0x680:0x681) : id, p);   /* the capture keeps a lane frame's first 8 bytes */
   uint8_t ay[3+LANE_TP_N]; ay[0]=(uint8_t)(id>>8); ay[1]=(uint8_t)id; ay[2]=(uint8_t)n; memcpy(ay+3,p,n);
-  if (il.car3d){ uint16_t w = id==ID_TP_LANE1 ? 0x680 : id==ID_TP_LANE2 ? 0x681 : 0x6E7; ay[0]=(uint8_t)(w>>8); ay[1]=(uint8_t)w;
-    logf_("3D-THEORY TP 0x%03X -> 0x%03X (same payload; AppNavi canDBGen>=2; untested)",id,w); }
+  if (x3){ uint16_t w = id==ID_TP_LANE1 ? 0x680 : id==ID_TP_LANE2 ? 0x681 : 0x6E7; ay[0]=(uint8_t)(w>>8); ay[1]=(uint8_t)w;
+    logf_("3D-THEORY TP 0x%03X -> 0x%03X (same payload; AppNavi canDBGen>=2)",id,w); }
+  else if (il.car3d) logf_("3D-CLASSIC TP 0x%03X sent as is (AA_TBT_FORCE_CLASSIC=1, diagnostic)",id);
   if (dry){ logf_("DRYRUN would send SetCANTPMicomRecv ay=[%02X %02X %02X %s] %s | %s: %s",ay[0],ay[1],n,hx,what,g_follow?"follow":"parked",il.why); return 0; }
   char err[160]=""; int rc;
   if (dfd<0 && dbus_open(err,sizeof err)<0){ logf_("SEND-ERROR TP 0x%03X %s -> D-Bus: %s",id,what,err); return 7; }
@@ -1126,6 +1145,7 @@ static const char *RB_NAME[12]={"straight on","slight right","","right","sharp r
    angle): never a substitute arrow (MurzzZ s7). Roundabouts with the phone's exit angle -> the factory roundabout icon. */
 /* nav-follow, per cycle: 1 = the car is an opted-in 3D-High car (the 3D-High frames below apply), and AA_TBT_DEST there */
 static int g_fam3d = 0, g_dest3d = 0;
+static int g_cls3d = 0;   /* 3D-High car with AA_TBT_FORCE_CLASSIC=1: g_fam3d is 0 (2D frame set), the route state 0x0C7 stays */
 static int aa_arrow(const aanav_t *n, int rb_on, int appnavi, arrow_t *a){
   memset(a,0,sizeof *a);
   /* 3D-High (Oldcustard 4c6bbc0, AA_TBT_DEST=1): AA destination steps (39 ahead, 40 straight, 41 left, 42 right) -> AppNavi's
@@ -1381,8 +1401,11 @@ static int rs_frame(int on, const char *what, int need_il){
   if (r==3) refused=1;
   if (!r) g_rs_on=on;
   return r; }
+static void clear3d_extras(void);
 static void clear3d(void){
   if (g_rs_on) rs_frame(0,"nav-follow route state cleared (0x0C7 status 0, as AppNavi end of route)",0);
+  clear3d_extras(); }
+static void clear3d_extras(void){
   if (g_hudlist_on && !tx(ID_HUDLIST,HUDLIST_CLEAR,"nav-follow TBT list cleared (0x63E all-FF, AppNavi end of route)",0)) g_hudlist_on=0;
   if (g_pat_on && !tx(ID_PATTERN,PAT_CLEAR,"nav-follow junction pattern cleared (0x642 all-FF, AppNavi end of route)",0)) g_pat_on=0;
   if (g_card_on && !tx_tp(ID_TP_TEXT,TP_CARD_EMPTY,4,"nav-follow TBT card cleared (F2 00 00 00, end of route)",0)) g_card_on=0; }
@@ -1537,9 +1560,13 @@ static int nav_follow(int for_s){
   g_over_t=mono_ms();
   while (!g_stop && (for_s<=0 || mono_ms()-t0 < for_s*1000L)){
     long cyc=mono_ms(); aanav_t n; char why[400]; int ok=follow_ok(&n,why,sizeof why);
-    { il_t fi; interlock(&fi); g_fam3d = fi.car3d && !fi.fam2d; g_dest3d = g_fam3d && setting_int("AA_TBT_DEST",1)==1;
-      if (g_fam3d!=fam_log && (fam_log>=0 || g_fam3d)){ fam_log=g_fam3d;
-        logf_("nav-follow: car family %s",g_fam3d?"3D-High (opted in): route state 0x0C7, lanes 0x680/0x681 (compass icons) + 0x640, destination 70 / arrival 03, TBT card F2 (Oldcustard's IONIQ 6 frames); no 0x507/0x3CA list":"2D / 3D-Low"); } }
+    { il_t fi; interlock(&fi); int c3 = fi.car3d && !fi.fam2d && force_classic(), was = g_fam3d+2*g_cls3d;
+      g_cls3d = c3; g_fam3d = fi.car3d && !fi.fam2d && !c3; g_dest3d = g_fam3d && setting_int("AA_TBT_DEST",1)==1;
+      if (was!=g_fam3d+2*g_cls3d && showing){             /* frame set switched live (AA_TBT_FORCE_CLASSIC): re-send everything */
+        if (g_cls3d) clear3d_extras();                     /* the 3D-only card / HUD list / pattern have no classic twin */
+        memset(l115,0,8); memset(l123,0,8); memset(l1E7,0,8); lst[0]=0; ldn[0]=0; sm.have=0; }
+      if (g_fam3d+2*g_cls3d!=fam_log && (fam_log>=0 || g_fam3d || g_cls3d)){ fam_log=g_fam3d+2*g_cls3d;
+        logf_("nav-follow: car family %s",g_cls3d?"3D-High with AA_TBT_FORCE_CLASSIC=1 (diagnostic): the classic 2D frames 0x115/0x123/0x1E7, text 0x49B, lanes 0x4E1/0x4CF, sent untranslated; route state 0x0C7 stays (AA_TBT_ROUTE_STATE)":g_fam3d?"3D-High (opted in): route state 0x0C7, lanes 0x680/0x681 (compass icons) + 0x640, destination 70 / arrival 03, TBT card F2 (Oldcustard's IONIQ 6 frames); no 0x507/0x3CA list":"2D / 3D-Low"); } }
     int pcw = pc_relay_step(pcheld,g_carnav);              /* Maps -> preconditioning (AA_PRECOND): its own PC lock */
     if (pcw && !pcheld){
       if (pclock_try()) pcheld=1;
@@ -1560,7 +1587,7 @@ static int nav_follow(int for_s){
       if (strncmp(lastwhy,"GO",2)){ logf_("nav-follow: GO - %s",why); snprintf(lastwhy,sizeof lastwhy,"GO"); textoff=0; destlog=0; }
       /* 3D-High ROUTE STATE (Oldcustard 9fe2273): 0x0C7 status 1 before the first arrow, re-asserted every 30 s and at once
          (>= 2 s apart) when another app's 0x0C7 replaced ours; not while the precond relay holds its own status-2 frame */
-      if (g_fam3d){
+      if (g_fam3d || g_cls3d){
         int rs_over=0; { uint8_t hb[8]; char hs[64]; static const uint8_t RS_ON_W[8]={0xFF,0,0,0x20,0,0,0,0}; long ht;
           if (g_rs_on && cyc-t_rs>=2000 && hu_over("c7",0x0C7,w_rs,hb,hs,&ht) && memcmp(hb,RS_ON_W,8) && hb[0]!=0x00){ rs_over=1;
             if (rs_over_log < 50){ rs_over_log++; logf_("nav-follow: another app sent route state 0x0C7 [%02X %02X %02X %02X %02X %02X %02X %02X] over ours - re-sending ours",
@@ -1757,7 +1784,7 @@ static int nav_follow(int for_s){
       /* TBT list (AppNavi mode, AA_TBT_LIST=1): 0x507 / 0x3CA distances + TP F2 icons and the road of item 1 */
       /* 3D-High: no 0x507/0x3CA list (next's untested 0x63E translation) - the TBT card and the AA_TBT_HUD_LIST experiment
          below replace it (Oldcustard 9f50f1c / 2182193, matched to the IONIQ 6's own frames) */
-      int list_on = appnavi && setting_int("AA_TBT_LIST",1)!=0 && !g_fam3d;
+      int list_on = appnavi && setting_int("AA_TBT_LIST",1)!=0 && !g_fam3d && !g_cls3d;
       if (list_on && list_mode!=1){ list_mode=1; logf_("nav-follow: TBT list (0x507/0x3CA + TP F2) %s","ON: item 1 = the next maneuver; items 2/3 from CarPlay, or the next stops with AA_TBT_LIST_WAYPOINTS=1 (Android Auto sends one step)"); }
       if (!list_on && list_mode!=0){ list_mode=0; logf_("nav-follow: TBT list (0x507/0x3CA + TP F2) %s","OFF (AA_TBT_LIST=0 or AA_TBT_APPNAVI=0)"); }
       if (showing && (names_shown || list_shown || list_mode==1)){
