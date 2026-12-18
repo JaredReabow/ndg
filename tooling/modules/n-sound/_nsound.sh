@@ -101,11 +101,13 @@ ns_start(){
   case "$(ns_setv NSOUND_DEV)" in 1) NS_DEV=media_mixer;; *) NS_DEV=main_mixer;; esac
   # audio buffer ms (latency vs dropouts): default 120, clamped to 80..200 (40 underran on-car = crackle); aplay period = 1/4
   NS_BUF=$(ns_setv NSOUND_BUF); case "$NS_BUF" in ''|*[!0-9]*) NS_BUF=120;; esac; [ "$NS_BUF" -lt 80 ] && NS_BUF=80; [ "$NS_BUF" -gt 200 ] && NS_BUF=200
+  # synth pipe cushion ms in front of aplay (beckershoff d02d4d2): 20 = the old 4 KB pipe; raise it if it still stutters
+  NS_PIPE=$(ns_setv NSOUND_PIPE_MS); case "$NS_PIPE" in ''|*[!0-9]*) NS_PIPE=20;; esac; [ "$NS_PIPE" -lt 20 ] && NS_PIPE=20; [ "$NS_PIPE" -gt 1000 ] && NS_PIPE=1000
   # normal priority by default: a raised priority made the head-unit UI feel laggy while N Sound runs (user report).
   # NSOUND_PRIO=1 opts in to nice -5 (only if this busybox has nice; never real-time scheduling)
   NS_NICE=""; [ "$(ns_setv NSOUND_PRIO)" = 1 ] && command -v nice >/dev/null 2>&1 && nice -n -5 true 2>/dev/null && NS_NICE="nice -n -5"
   : > "$NS_RL"; echo 0 > "$NS_RLOFF"; echo "$NS_L" > "$NS_RLDST"
-  ns_lg "== N Sound start: mode=$NS_MODE secs=${NS_SECS:-default} dev=$NS_DEV buf=${NS_BUF}ms period=$((NS_BUF/4))ms prio=${NS_NICE:-normal} live log $NS_RL profile=$(ns_setv NSOUND_PROFILE) vol=$(ns_setv NSOUND_VOL) pops=$(ns_setv NSOUND_POPS) sha=$(sha256sum "$NS_STG/ndg_nsound" 2>/dev/null | cut -c1-16)"
+  ns_lg "== N Sound start: mode=$NS_MODE secs=${NS_SECS:-default} dev=$NS_DEV buf=${NS_BUF}ms period=$((NS_BUF/4))ms pipe=${NS_PIPE}ms prio=${NS_NICE:-normal} live log $NS_RL profile=$(ns_setv NSOUND_PROFILE) vol=$(ns_setv NSOUND_VOL) pops=$(ns_setv NSOUND_POPS) sha=$(sha256sum "$NS_STG/ndg_nsound" 2>/dev/null | cut -c1-16)"
   # at plug (NS_WAIT=secs): the audio stack may not be up yet -> wait for the media manager + the sound card
   if [ -n "${NS_WAIT:-}" ]; then i=0; while [ $i -lt "$NS_WAIT" ] && { [ -z "$(pidof mediamanager 2>/dev/null)" ] || [ ! -e /proc/asound/card0 ]; }; do sleep 2; i=$((i+2)); done
     ns_lg "audio stack wait: ${i}s (mediamanager=$(pidof mediamanager 2>/dev/null | cut -d' ' -f1))"; fi
@@ -118,7 +120,7 @@ ns_start(){
     n=0; max=1; [ "$NS_MODE" = run ] && max=30           # run: aplay can fail while the audio stack starts -> retry ~90 s
     while [ $n -lt $max ] && [ ! -f "$NS_STOPF" ]; do
       ns_st "on: $NS_MODE (dev $NS_DEV)"
-      $NS_NICE "$NS_STG/ndg_nsound" "$NS_MODE" $NS_SECS 2>>"$NS_RL" | $NS_NICE aplay -q -D "$NS_DEV" -t raw -f S16_LE -r 48000 -c 2 -B $((NS_BUF*1000)) -F $((NS_BUF*250)) >>"$NS_RL" 2>&1
+      NS_PIPE_MS=$NS_PIPE $NS_NICE "$NS_STG/ndg_nsound" "$NS_MODE" $NS_SECS 2>>"$NS_RL" | $NS_NICE aplay -q -D "$NS_DEV" -t raw -f S16_LE -r 48000 -c 2 -B $((NS_BUF*1000)) -F $((NS_BUF*250)) >>"$NS_RL" 2>&1
       rc=$?; ns_lg "pipeline ended (aplay rc=$rc, try $((n+1))/$max)"
       [ "$NS_MODE" = run ] || { [ $rc != 0 ] && [ ! -f "$NS_STOPF" ] && NS_AERR=$rc; break; }
       [ -f "$NS_STOPF" ] && break

@@ -597,6 +597,11 @@ static void decode_frame(int ifi, uint32_t id, int eff, const uint8_t *d, int le
   case 0x334: case 0xCC33004: NEED(fam == 2); if (B(0) <= 200) put(TSOCQ, B(0)*0.5, "3DH:334"); return; /* QcChgTargetSOCSync */
   case 0x1F7: case 0x7C1F502: NEED(fam == 2); put(RTIMEQ, B(1)*256 + B(0), "3DH:1F7"); return; /* VCRM_QckChrgRmnTimeVal */
   case 0x1F8: case 0x7C1F503: NEED(fam == 2); put(RTIME, B(4)*256 + B(3), "3DH:1F8"); return;  /* VCRM_EuroStndChrgRmnTimeVal */
+  /* beckershoff d0c580a: VCU gear selector B4 = 0 P, 5 D, 6 N, 7 R (Hyundai selector enum; read on an IONIQ 5 drive with D,
+     a D-N-R shift, reversing and P). GEAR = that raw code (2D: 0x1AD's raw code); N Sound's prnd: 0 D, 1 P, 2 R, 3 N. */
+  case 0x036: NEED(fam == 2); if (eff || len < 5) return; v = B(4);
+    if (v == 0 || (v >= 5 && v <= 7)){ put(GEAR, v, "3DH:036"); F.prnd = v == 0 ? 1 : v == 5 ? 0 : v == 6 ? 3 : 2; F.ok_prnd = 1; }
+    return;
   case 0x1AB: NEED(fam == 2);                                /* CLU_DisSpdVal - ONLY in 3DHigh (2D 0x1AB = VCU flags) */
     put(SPD, (B(6) + (unsigned)((u>>54)&0xc))*0.5, "3DH:1AB"); /* vendor-exact: byte6 + ((byte7&3)<<2), x0.5 */
     put(SPDU, (u>>30)&3, "3DH:1AB");                         /* CF_Clu_SPEED_UNIT = table entry 1 (byte3 bit6 len2) */
@@ -1120,8 +1125,10 @@ static void chg_write(int force){
  *  0x57D) | rkw regen kW (= -motor when < 0, else 0) | ckw charging kW into the pack (0 when not charging) | ct charge type
  *  0 none / 1 AC / 2 DC (DC = 0x56A CF_Bms_FstCha or > 12 kW) | clw climate W (A/C + PTC, selected source) | hw heater W |
  *  ldw 12 V system (LDC) W. Unknown numbers are 0 with ok/age telling freshness; the slow JSON keeps the _OK/_SRC detail.
+ * tq motor torque (can1 0x201, Inster); without it (3D-High) the drive power kW (mkw: + driving, - regen), which spans about
+ *  the same range as N Sound's load scale (beckershoff 45a6cc9).
  * ap accelerator raw (can1 0x200 B4) | brk driver braking 0/1 (can1 0x394 B6 bit 7); -1 = not seen yet (N Sound).
- *  prnd gear selector raw (can1 0x490 B2 >> 4: 1 P, 2 R, 0 D, 3 N by the pattern; theory), -1 = not seen. */
+ *  prnd gear selector 0 D, 1 P, 2 R, 3 N (Inster can1 0x490 B2 >> 4, theory; 3D-High 0x036 B4 mapped, from a drive), -1 = not seen. */
 static double fv0(int f){ int g = out_map(f); return g >= 0 ? fv[g] : 0.0; }
 static void fast_power(FILE *o){
   int pok = fresh(BATT_KW); double bkw = ok(BATT_KW) ? fv[BATT_KW] : 0.0;
@@ -1134,7 +1141,7 @@ static void fast_power(FILE *o){
             "\"okw\":%.2f,\"ook\":%d,\"dlk\":%.2f,\"rgl\":%d,\"tq\":%.1f,\"ap\":%d,\"brk\":%d,\"prnd\":%d}",
           pok, bkw, ok(BATT_V)?fv[BATT_V]:0.0, ok(BATT_A)?fv[BATT_A]:0.0, mkw, mkw < 0 ? -mkw : 0.0, chg ? -bkw : 0.0, ct, clw, hw, fv0(LDCW),
           ok(OTHER_KW)?fv[OTHER_KW]:0.0, ok(OTHER_KW) && now_ms()-ft[OTHER_KW] <= C1_FRESH_MS, ok(DLOSS_KW)?fv[DLOSS_KW]:0.0,
-          ok(REGEN_LVL)?(int)fv[REGEN_LVL]:-1, ok(MOTOR_NM)?fv[MOTOR_NM]:0.0, F.ok_ap?F.ap:-1, F.ok_brk?F.brk:-1, F.ok_prnd?F.prnd:-1); }
+          ok(REGEN_LVL)?(int)fv[REGEN_LVL]:-1, ok(MOTOR_NM)?fv[MOTOR_NM]:(ok(KW)?mkw:0.0), F.ok_ap?F.ap:-1, F.ok_brk?F.brk:-1, F.ok_prnd?F.prnd:-1); }
 
 /* POWER ACCOUNTING (e, FIELDS.md "Power accounting"). At every 0x595 frame:
  *   known = motor kW (0x524, else 0x57D) + (A/C + PTC [selected source] + LDC + battery heater) / 1000
@@ -1216,14 +1223,15 @@ static void catch_term(void){
   sigaction(SIGTERM,&a,NULL); sigaction(SIGINT,&a,NULL); }
 
 /* FAST feed timing (N Sound latency): besides the 100 ms timer, the feed is rewritten as soon as a drive-input
-   frame arrives (can1 0x200 pedal, 0x201 torque, 0x202 regen, 0x394 brake, 0x4F1 speed; all 10 Hz), at most every 25 ms,
+   frame arrives (can1 0x200 pedal, 0x201 torque, 0x202 regen, 0x394 brake, 0x4F1 speed; all 10 Hz; on 3D-High the CLU speed
+   0x1AB, beckershoff c678971 - its value reaches the feed through the slow-SPD fallback in write_fast), at most every 25 ms,
    so a reader sees a new value ~0-25 ms after the frame instead of 0-100 ms. */
 static long g_fast_last = -1000;
 static void handle(int i, uint32_t id, int eff, int fd, const uint8_t *d, int len){
   if (len >= 0 && len <= MAXDL && i >= 0 && i < NBUS){ store(i,id,eff,fd,d,len); rec_frame(i,id,eff,fd,d,len); }
   if (i < 0 || i > 1 || canN(busname[i]) != i) return;     /* only the car's can0/can1 are decoded */
   decode(i,id,eff,d,len); flush_held(); th_sample();
-  if (i == 1 && !eff && (id == 0x200 || id == 0x201 || id == 0x202 || id == 0x394 || id == 0x4F1)){
+  if (i == 1 && !eff && (id == 0x200 || id == 0x201 || id == 0x202 || id == 0x394 || id == 0x4F1 || (id == 0x1AB && family() == 2))){
     long t = now_ms(); if (t - g_fast_last >= 25){ g_fast_last = t; write_fast(); } } }
 static void tick(const char *state, long t){ read_srcconf(); read_carconf(); car_eval(); rec_tick(); write_state(state,t); write_all(t); adas_tick(); chg_write(0); bus_summary(0); }
 
