@@ -9,29 +9,29 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 
 ### Highlights
 
-- **Cluster directions, much better.** On the Inster the first versions were janky; they're steadier now, with lanes,
-  the arrival icon and upcoming stops. The car's own navigation no longer draws over Android Auto's directions
-  (`navi_mute`, **Oldcustard**). 3D-High: frames matched to the IONIQ 6's own navigation (**Oldcustard**); EV6
-  confirmed (**ultragain**).
-- **Android Auto is on out of the box** on a fresh stick: wireless Android Auto at plug, the Maps EV range model,
-  cluster turn-by-turn and Maps preconditioning for charging stops. Sticks that already saved a choice keep it.
-- **Wireless Android Auto starts faster.** Maps navigation and the EV range data are ready on the first connection.
-- **Preconditioning started by Maps now shows on the Preconditioning page**, and can be stopped there for the
-  current route.
+- **Cluster directions, much better.** Janky at first on the Inster, now steadier, with lanes, the arrival icon and
+  upcoming stops. The car's own navigation no longer draws over Android Auto's (**Oldcustard**). 3D-High: matched to
+  the IONIQ 6's own navigation (**Oldcustard**); EV6 confirmed (**ultragain**).
+- **Android Auto on out of the box** on a fresh stick: wireless at plug, Maps EV range, cluster turn-by-turn and
+  preconditioning for charging stops. Saved choices are kept.
+- **Wireless Android Auto starts faster and more reliably.** Maps navigation and the EV range data are ready on the
+  first connection; the start no longer gives up when the car's Bluetooth service is busy (**ultragain**).
+- **Preconditioning started by Maps shows on the Preconditioning page** and can be stopped there.
 - **usb2root:** one session per plug, so re-runs no longer stack or restart it (**ultragain**, **beckershoff**).
-- **Logs are safer to share:** MACs, phone and network names, serials, VIN frames in CAN recordings and street names
-  are scrubbed as they're written. Optional system log capture for bug reports.
-- **Settings apply in about a second** (was up to 25 s).
+- **Logs are safer to share:** MACs, phone and network names, serials, VIN frames and street names are scrubbed as
+  they're written. Optional system log capture for bug reports.
+- **Settings apply in about a second** (was up to 25 s); switches no longer flip back.
 - **Battery page:** the power chart shows regen in its own colour.
-- **N Sound:** punch, quieter cruising, I5 turbo; follows gear and power on E-GMP cars (**beckershoff**).
-- **More cars:** Kia Ceed SW (**gschuurman**), IONIQ 6 on firmware 260319 (**Oldcustard**), Ioniq 5 (Australia) on
-  240710 (**cheesedasher**), EV6 battery and preconditioning decodes (**ultragain**).
+- **N Sound:** punch, quieter cruising, I5 turbo; follows gear and power on E-GMP (**beckershoff**).
+- **More cars:** Kia Ceed SW (**gschuurman**), IONIQ 6 on 260319 (**Oldcustard**), Ioniq 5 AU on 240710 (**cheesedasher**), EV6 decodes (**ultragain**).
+- **addioCable on the same car:** paused for the boot when NDG's wireless projection starts; removable from
+  Projection settings.
 - **Groundwork for CarPlay alongside Android Auto** (untested; hidden unless Untested features is on). Developer
   tools: Wi-Fi switching and a nav message dump (**Oldcustard**).
-- The hub's Info page shows the build version.
+- The Info page shows the build version.
 
-Big thanks to **Oldcustard**, whose IONIQ 6 work is the biggest outside contribution so far. Still RAM-only: unplug
-the stick and the car is back to factory.
+Big thanks to **Oldcustard**, the biggest outside contribution so far. Still RAM-only: unplug the stick and the car is
+back to factory.
 
 ### Details
 
