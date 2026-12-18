@@ -19,8 +19,8 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
   keepalive keeps the phone's Bluetooth invitation registered.
 - **One hotspot for Android Auto and CarPlay**: named after the car, with channel and hidden-name settings. A guard
   re-adds the address and restarts the DHCP server if either goes away (Oldcustard).
-- **Preconditioning page** (DRIVE): shows preconditioning started by Maps or by the car's own navigation, and can stop
-  it for this route.
+- **Preconditioning from Google Maps now shows on the Preconditioning page** (moved to DRIVE): when Maps (or the car's
+  own navigation) has started it, the page shows it as active and can stop it for this route.
 - **Cluster turn-by-turn**:
   - lane guidance, a far-turn hold, the arrival icon and stops in the turn list;
   - the factory navigation's own byte layout;
@@ -40,7 +40,7 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
   unless `LOG_RAW=1`.
 - **N Sound**: volume, headroom, punch (loudness shaping), a quieter cruise, an I5 turbo, crackle volume, buffer and
   priority settings, and an option to silence Sounds of Nature while it plays.
-- **Battery page** power source setting (`BAT_PSRC`). Maps EV model: a battery size setting (`AA_EV_CAP_WH`) and a
+- **Battery page**: the power chart shows regen in its own colour; power source setting (`BAT_PSRC`). Maps EV model: a battery size setting (`AA_EV_CAP_WH`) and a
   3D-High state-of-charge source.
 - **Kia Ceed SW (MY20)**: detection and the `cd` build, which has Android Auto wireless on by default (gschuurman).
 - **Firmware**: 260319 (IONIQ 6) accepted with the same hook landmarks. 240710 (Ioniq 5, Australia) is in the "try"
@@ -60,12 +60,9 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 ### Fixed
 
 - Settings toggles took 9–25 s to apply, and a switch could flip back meanwhile. They now apply in about a second.
-- EV model refused on the car because busybox 1.23's awk read `T (` as a function call. The build now lints shipped
-  awk for the car's parser.
 - HU CAN-TX and audio taps lagged up to about 35 s (a byte-at-a-time read loop).
 - Lanes: the stray "30 m" strips and strips on long straights came from the car's own navigation. They no longer show
   while Android Auto guides.
-- Battery page power line stayed violet after regen.
 - CAN decoder: the 22 settings-echo decodes are back.
 - Plug-lock race on start-up (beckershoff); a launcher that re-runs the payload while the stick is in no longer
   restarts the session when the stick's USB id can't be read (beckershoff).
