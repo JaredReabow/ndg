@@ -29,6 +29,11 @@ if [ "${IAP2BT_IN_DOCKER:-0}" != 1 ] && ! command -v cargo >/dev/null 2>&1; then
     sh -c 'rustup target list --installed 2>/dev/null | grep -q x86_64-unknown-linux-musl || rustup target add x86_64-unknown-linux-musl >/dev/null; sh tooling/modules/carplay/build_iap2bt.sh'
 fi
 
+# host cargo (e.g. the CI runner) may lack the musl target: add it when rustup is there
+if command -v rustup >/dev/null 2>&1 && ! rustup target list --installed 2>/dev/null | grep -q "^$TARGET\$"; then
+  rustup target add "$TARGET" >/dev/null || { echo "iap2bt: rustup target add $TARGET failed" >&2; exit 1; }
+fi
+
 CH=${CARGO_HOME:-$HOME/.cargo}
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$SRC/target}"
 # no build-host path in the binary: the cargo home and the source map to fixed names
