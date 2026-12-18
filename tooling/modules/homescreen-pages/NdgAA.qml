@@ -147,7 +147,7 @@ Item {
 
     // ---------------- display size ----------------
     NdgCard {
-        width: pg.cw; height: pg.ch; title: "Display size (DPI)"; note: "applies at the next phone connection"
+        width: pg.cw; height: 240; title: "Display size (DPI)"; note: "applies at the next phone connection"
         help: "The head unit tells the phone a screen density when it connects (factory 240 dpi). Lower = smaller UI, more map; − / + steps 10 dpi (120-320). RAM-only patch of TargetStatusSetting::getTargetDensity in AppProjection; reconnect Android Auto to see it."
         Row { x: 0; y: 0; spacing: 10
             Repeater {
@@ -174,7 +174,7 @@ Item {
     }
     // ---------------- applying changes while a phone is connected ----------------
     NdgCard {
-        width: pg.cw; height: pg.ch; title: "Applying changes"; note: "the phone reads these when it connects"
+        width: pg.cw; height: 200; title: "Applying changes"; note: "the phone reads these when it connects"
         help: "EV model, cluster guidance, preconditioning and display size are exchanged with the phone at connection. With this on, switching one on during a session restarts the projection app (screen blanks ~10 s) and re-applies everything that is on. Off: it applies at the next connection."
         Text { x: 0; y: 0; width: parent.width - 100; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 21; text: "Reconnect automatically" }
         NdgToggle { x: parent.width - 86; y: -8; on: (pg.set.AA_AUTO_RECONNECT === undefined ? 1 : pg.set.AA_AUTO_RECONNECT) === 1

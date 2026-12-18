@@ -111,7 +111,8 @@ Item {
         x: 1044; y: 52; width: pg.width - 1044; height: 262; title: "Odometer · range"
         Column { x: 0; y: 0; width: parent.width; spacing: 2
             NdgRow { label: "Odometer"; value: pg.f1(pg.hub ? pg.hub.num("ODO") : NaN) + " km"; src: pg.hub ? pg.hub.srcTag(pg.hub.srca("odo")) + pg.hub.ago("odo") : "" }
-            NdgRow { label: pg.lbl("Odometer (can1 CLU12)"); value: pg.f1(pg.cs("1:5B0", "CF_Clu_Odometer")) + " km"; src: "CAN1 0x5B0" }
+            // the raw cluster odometer is a cross-check of the row above: shown with technical labels only
+            NdgRow { visible: !(pg.hub && pg.hub.debug === false); label: pg.lbl("Odometer (can1 CLU12)"); value: pg.f1(pg.cs("1:5B0", "CF_Clu_Odometer")) + " km"; src: "CAN1 0x5B0" }
             NdgRow { label: pg.lbl("Range (cluster CLU13)"); value: pg.f1(pg.cs("1:50C", "CF_Clu_DTE"), 0) + " km"; src: "CAN1 0x50C" }
             NdgRow { label: "Avg consumption"; value: pg.f1(pg.cs("1:50C", "CF_Clu_AvgFCI")) + " kWh/100"; src: "CAN1 0x50C · CAN0 0x1DA" }
         }
