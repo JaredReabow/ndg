@@ -69,6 +69,17 @@ if [ "${NDG_RT:-0}" != 1 ] && [ "${NDG_SWITCHED:-0}" != 1 ] && [ "${NDG_RECON_ON
     echo "$(cut -d' ' -f1 /proc/uptime) re-trigger ignored (same plug $_pid_now, launcher ${NDG_LAUNCHER:-?})" >> /tmp/.ndg_plug.retrigger 2>/dev/null
     rm -rf "$NDG_PLUGLOCK"; exit 0
   fi
+  # FALLBACK when the plug id cannot be worked out (beckershoff 06861ad: on an IONIQ 5 usb2root re-ran payload.sh every few
+  # seconds and each run tore the running session down ~every 2 min): the running session's unplug watcher only ends on a
+  # real unplug, so while it lives this trigger is a re-fire. Only without an id: with one, a quick re-plug (new id) still
+  # runs even if the old watcher has not noticed the unplug yet.
+  if [ -z "$_pid_now" ] && [ "${NDG_FORCE:-0}" != 1 ]; then
+    _lw=$(cat /tmp/.ndg_live_watcher 2>/dev/null)
+    if [ -n "$_lw" ] && [ "$_lw" != "$$" ] && [ -d "/proc/$_lw" ] && { tr '\0' ' ' <"/proc/$_lw/cmdline"; } 2>/dev/null | grep -q payload.sh; then
+      echo "$(cut -d' ' -f1 /proc/uptime) re-trigger ignored (no plug id; the session's unplug watcher $_lw still runs, launcher ${NDG_LAUNCHER:-?})" >> /tmp/.ndg_plug.retrigger 2>/dev/null
+      rm -rf "$NDG_PLUGLOCK"; exit 0
+    fi
+  fi
   [ -n "$_pid_now" ] && echo "$_pid_now" > /tmp/.ndg_plug.id
   # The RAM stage runs under the SAME pid (exec), so the lock stays valid across the handoff. Release it when this
   # first-stage process actually exits (it does NOT exit on the exec into RAM); a reboot clears /tmp regardless.
@@ -546,6 +557,7 @@ if [ "$SUBRUN" != 1 ]; then
     [ -f /tmp/.ndg_canrec ] && : > /tmp/.ndg_canrec.pause
     echo "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null) uptime $(cut -d' ' -f1 /proc/uptime): stick removed - logging stopped, CAN transmit stopped, everything else keeps running (reboot without the stick = factory)" > /tmp/.ndg_nolog/unplugged.txt
   ) >/dev/null 2>&1 </dev/null &
+  echo $! > /tmp/.ndg_live_watcher   # the re-fire fallback at the top: alive = the stick never left
   echo "unplug watcher pid=$! (stick pulled => logging + CAN transmit stop; the rest keeps running from RAM)" >>"$L"
 cat > "$OUT/INDEX.txt" <<NDGIDX
 NDG plug session $TS  (${NDG_NAME:-NDG}, build $NDG_BUILD; one folder per plug in logs/; recordings in ../../recordings/)
