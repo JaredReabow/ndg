@@ -40,7 +40,7 @@ What changed in each release: [CHANGELOG.md](CHANGELOG.md).
 - [Credits](#credits) · [Licence](#licence)
 
 ## Screenshots
-Taken in the development VM (the car's real 260128 user space, software rendering, CAN data replayed from a real drive).
+Taken in the development VM (the car's real 260128 user space, software rendering, CAN data replayed from a real drive). Clock, odometer, speed limit and event times are blacked out.
 
 | | |
 |---|---|
@@ -48,6 +48,7 @@ Taken in the development VM (the car's real 260128 user space, software renderin
 | ![Speed](tooling/docs/img/speed.png) **Speed / Chassis**: wheel speeds, steering, g-force | ![ADAS](tooling/docs/img/adas.png) **ADAS**: what the driver-assist systems report |
 | ![Climate](tooling/docs/img/climate.png) **Climate**: heat pump / PTC, battery heater and chiller, coolant loop | ![N Sound](tooling/docs/img/nsound.png) **N Sound**: virtual engine sound from speed, torque and the regen paddles |
 | ![Android Auto](tooling/docs/img/aa.png) **Android Auto**: wireless AA (in progress), display density, cluster turn-by-turn, Maps preconditioning, EV data to Maps | ![Preconditioning](tooling/docs/img/precond.png) **Battery preconditioning** for fast charging, counting down |
+| ![Android Auto, further down](tooling/docs/img/aa-more.png) **Android Auto**, further down: Maps preconditioning, cluster turn-by-turn, display size | ![Projection settings](tooling/docs/img/projection.png) **Projection settings**: navigation priority, the hotspot Android Auto and CarPlay share |
 | ![Tweaks](tooling/docs/img/tweaks.png) **Tweaks**: start-up notice, SINON row | ![CAN Explorer](tooling/docs/img/canexplorer.png) **CAN Explorer** (receive-only) |
 | ![Telemetry](tooling/docs/img/telemetry.png) **Telemetry** (developer tool): what the car can upload, and does it mention these tools? | ![Tools](tooling/docs/img/tools.png) **Tools**: reloads and probes |
 | ![CAN TX test](tooling/docs/img/cantx.png) **CAN TX test** (developer tool, parked only, allow-list) | ![Wi-Fi / SSH](tooling/docs/img/wifi.png) **Wi-Fi / SSH** (developer tool) |

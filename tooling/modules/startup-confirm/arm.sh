@@ -40,7 +40,9 @@ for d in new_qml qml_eco3.0 qml_genesis; do for f in Screen_AppStandbyClock_Conf
   grep -q 'id: *idButtonConfirm' "$O" && [ "$(grep -c '^}' "$O")" = 1 ] || { say "SKIP $d/$f (layout differs from the 260128 build)"; continue; }
   C="$STG/${d}_$f"
   sed '$d' "$O" > "$C.tmp" 2>/dev/null; tail -n 1 "$O" | grep -q '^}' || { rm -f "$C.tmp"; say "SKIP $d/$f (last line is not the root brace)"; continue; }
-  TAG="${d}_$(case $f in *_Profile.qml) echo P;; *) echo C;; esac)"
+  # (not "$(case ... esac)": the car's bash cannot parse a case pattern's ")" inside $( ), the tag came out as
+  # "new_qml_ echo P;; *) echo C;; esac)" and the Confirm and Profile notices shared one set of evidence marks)
+  case $f in *_Profile.qml) K=P;; *) K=C;; esac; TAG="${d}_$K"
   cat >> "$C.tmp" <<'QML'
     // RAM-only overlay (USB stick): press Confirm as soon as the app enables it. Same handler as a finger press.
     // Evidence: READ (never write) /tmp/.ndg_sbc/mark_<n>; its atime moving tells the stick log when this overlay was
