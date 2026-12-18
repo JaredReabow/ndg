@@ -26,7 +26,7 @@ NdgCard {
                    + (cc.locked.length ? "  Locked: " + cc.locked.join(", ") + "." : "")
                    + (cc.unfinished.length ? "  Also shows pages that are untested on every car: " + cc.unfinished.join(", ") + "." : "") }
     Text { visible: cc.theory.length > 0; x: 0; y: 112; width: parent.width - 100; elide: Text.ElideRight; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 21
-           text: "Also allow theoretical 3D-CAN messages (never tried)" }
+           text: "Also allow 3D-CAN messages (owner-tested: IONIQ 6, EV6)" }
     NdgToggle { visible: cc.theory.length > 0; x: parent.width - 86; y: 104; on: cc.pg ? cc.pg.setting("TRY_3D_CAN", 0) === 1 : false
                 onToggled: if (cc.pg) cc.pg.pick("TRY_3D_CAN", on ? 0 : 1) }
 }
