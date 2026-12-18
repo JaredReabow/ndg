@@ -14,7 +14,19 @@ on head-unit software **`260128`**.
   SINON row edit, is marked below.)
 - **Use at your own risk.** This modifies your own car's infotainment unit. It is not affiliated with Hyundai, Kia or LG.
 
+## Quick start
+1. **Jailbreak first.** NDG needs a launcher that runs it from a USB stick: SINON (UNECE units such as the Inster),
+   SCOURGE or usb2root (older non-UNECE units). See [launchers](#getting-ndg-started-launchers).
+2. **Download** `NDG-<version>.zip` from the [latest release](https://github.com/cohaolain/ndg/releases/latest) (Kia Ceed: `NDG-Ceed-<version>.zip`).
+3. **Unzip** its contents into the root of a FAT32 USB stick, so `payload.sh` sits in the root. For usb2root, also build
+   its `VarUpgrade` as described [below](#usb2root-non-unece-units-eg-ioniq-5-260128--untested-with-ndg).
+4. **Plug it in** with the car on, open **Settings** and tap the green **NDG ▶** tile.
+5. **Remove:** switch the car off and on without the stick. Nothing NDG did survives that.
+
+What changed in each release: [CHANGELOG.md](CHANGELOG.md).
+
 ## Contents
+- [Quick start](#quick-start)
 - [Screenshots](#screenshots)
 - [Features and car support](#features-and-car-support)
 - [What is on by default, and the developer tools](#what-is-on-by-default-and-the-developer-tools)
@@ -80,7 +92,7 @@ The Maps EV model sends the battery size read from the car's own battery-managem
 | Feature | What it does | Status on the Inster | Developer tool | Inster | Kona / Niro / Soul / Ioniq Electric (NEW GUI) | Ioniq 5 / Ioniq 6 / EV6 (ECO 3.0) | On an untested car |
 |---|---|---|:-:|:-:|:-:|:-:|---|
 | `core` | start-up script, settings, tap runner, reload / revert tools | ✅ works on the car |  | ✅ tested | 🟢 expected | 🟢 expected | start-up script, settings and tap runner: plain shell, nothing car-specific |
-| `startup-confirm` | presses the start-up safety notice's Confirm as soon as the car enables it | ✅ works on the car (timing-dependent) |  | ✅ tested | 🟢 expected | 🟢 expected | the notice screen exists in every GUI tree; if the bind is late, the notice simply stays until you press it |
+| `startup-confirm` | presses the start-up safety notice's Confirm as soon as the car enables it | ✅ works on the car with the USB start (too late under usb2root) |  | ✅ tested | 🟢 expected | 🟢 expected | the notice screen exists in every GUI tree; if the bind is late, the notice simply stays until you press it |
 | `hub` | NDG tile in Settings + the hub (Tweaks, Tools, Info) | ✅ works on the car |  | ✅ tested | 🟢 expected | 🟢 expected | the Settings tile is injected into the GUI tree the car runs, at every plug; on ECO 3.0 (E-GMP) the tile goes into the ECO 3.0 Settings grid (reported working on an EV6, ultragain): no tile = nothing changed |
 | `can-rx` | receive-only CAN decoder for the dash pages (Inster decodes) | ✅ drive-confirmed |  | ✅ tested | 🟢 expected | 🟢 expected | receive-only; it detects the CAN family (2D / 3D-Low / 3D-High) itself |
 | `dash` | dash pages: Battery, Speed, ADAS, Climate (Inster decodes; on other cars shown behind an "untested" warning) | ✅ drive-confirmed (Battery, Speed, Climate); ADAS partly decoded |  | ✅ tested | 🟡 untested (opt-in) | 🟡 untested (opt-in) | decoded with the vendor's own decoders for the car's CAN family (2D, 3D-Low, 3D-High); only the Inster's are confirmed on a car, so values may be blank or wrong (display only, nothing is sent). No charge-curve reference for other cars |
@@ -145,15 +157,22 @@ the NDG part. NDG records which one started it (`launcher:` in `logs/<time>/sess
 
 ### Download NDG
 
-- **Latest build from `main` (updated after each successful main build):** open the [main-branch build runs](https://github.com/cohaolain/ndg/actions/workflows/build.yml?query=branch%3Amain), select the newest successful run, then download **`ndg-stick`** under **Artifacts**. GitHub downloads it as a zip containing the ready-to-copy stick layout. Sign in with an account that can access this repository; Actions artifacts are temporary and can expire.
-- **Tagged release:** when one is published, its `NDG-<version>.zip` asset will be listed on [Releases](https://github.com/cohaolain/ndg/releases). A release is a versioned snapshot and does not change with ordinary pushes to `main`.
+- **Release (recommended):** download `NDG-<version>.zip` from the [latest release](https://github.com/cohaolain/ndg/releases/latest) (`NDG-Ceed-<version>.zip` for
+  the Kia Ceed). Each release lists its changes, taken from [CHANGELOG.md](CHANGELOG.md). Older ones are on
+  [Releases](https://github.com/cohaolain/ndg/releases).
+- **Testing builds:** every push to `main` and `develop` also builds an `ndg-stick` artifact on
+  [Actions](https://github.com/cohaolain/ndg/actions/workflows/build.yml). These are for testers: untested on a car,
+  they need a GitHub sign-in and expire after a while.
 
-For SINON and SCOURGE, extract the chosen build zip's contents into the USB stick's root, preserving the folder layout. SINON runs `payload.sh`; SCOURGE also uses the included root-level `run_stuff.sh`. For usb2root, the build supplies the `launchers/usb2root-payload.sh` helper, but you must paste its `ndg_start()` body into usb2root's `poc.sh` and build its `VarUpgrade`; see the instructions below. A future tagged release will carry the same launcher files as the Actions artifact.
+For SINON and SCOURGE, extract the zip's contents into the USB stick's root, preserving the folder layout. SINON runs
+`payload.sh`; SCOURGE also uses the included root-level `run_stuff.sh`. For usb2root, the zip supplies the
+`launchers/usb2root-payload.sh` helper, but you must paste its `ndg_start()` body into usb2root's `poc.sh` and build its
+`VarUpgrade`; see the instructions below.
 
 ### SINON (UNECE units) · tested
 [SINON](https://gitlab.com/lu.cy/sinon) on an Inster (EU, 260128) is the only combination tested on a car.
 1. Install SINON on the head unit by following the [SINON wiki](https://gitlab.com/lu.cy/sinon/-/wikis/home).
-2. Download the latest successful `ndg-stick` artifact as described above, or use a tagged `NDG-<version>.zip` if one is published, then unzip its contents into the root of the stick SINON runs from (so `payload.sh` sits in the root).
+2. Download the [latest release](https://github.com/cohaolain/ndg/releases/latest) zip as described above, then unzip its contents into the root of the stick SINON runs from (so `payload.sh` sits in the root).
 3. Plug it in with the car on, or leave it in: SINON runs `payload.sh` at start-up and when the stick is plugged in.
 4. Optional: NDG Settings › Tweaks can hide the SINON row in Software information (the one persistent change; the
    original is saved on the stick, and "show it again" puts it back).
@@ -162,8 +181,7 @@ For SINON and SCOURGE, extract the chosen build zip's contents into the USB stic
 [SCOURGE](https://github.com/nickles-lee/hkg_SCOURGE) is validated by its authors on the Ioniq 5 (260128). The first root
 needs a Raspberry Pi in USB-gadget mode; see its README.
 1. Root the car with SCOURGE as its README describes.
-2. Download the latest successful `ndg-stick` artifact as described above, or use a tagged `NDG-<version>.zip` if one is
-   published, and unzip its contents into the stick root. It contains `run_stuff.sh`, the file SCOURGE runs, which starts
+2. Download the [latest release](https://github.com/cohaolain/ndg/releases/latest) zip as described above, and unzip its contents into the stick root. It contains `run_stuff.sh`, the file SCOURGE runs, which starts
    `payload.sh`.
 3. Plug it in. SCOURGE runs `run_stuff.sh` once per boot (and again only when its content changes); if it finds the
    stick before the car has mounted it, NDG starts as soon as the car mounts it, so the start-up notice may already be up.
@@ -172,12 +190,11 @@ needs a Raspberry Pi in USB-gadget mode; see its README.
 ### usb2root (non-UNECE units, e.g. Ioniq 5 260128) · untested with NDG
 [usb2root](https://github.com/CloudPapi/gen5w-s5w_l-usb2root) runs a script you build into a `VarUpgrade` file when the
 stick is plugged in. Its author tested it on an Ioniq 5 (260128); its update path does not exist on UNECE units.
-1. Download the latest successful `ndg-stick` artifact as described above, or use a tagged `NDG-<version>.zip` if one is
-   published. Copy the body of `ndg_start()` from `launchers/usb2root-payload.sh` in the downloaded archive into the
+1. Download the [latest release](https://github.com/cohaolain/ndg/releases/latest) zip as described above. Copy the body of `ndg_start()` from `launchers/usb2root-payload.sh` in the downloaded archive into the
    `payload()` function of usb2root's `poc.sh`, and build `VarUpgrade` with usb2root's `encrypt_ter.py`.
 2. Put `VarUpgrade` in the root of the NDG stick, next to `payload.sh`.
 3. Plug it in (usb2root's README describes the engineering-menu step if it does not start by itself). NDG starts on
-   plug-in, so the start-up notice may already be up. usb2root itself copies its script to `/rw_data/om` (its own
+   plug-in, so the start-up notice may already be up (NDG's auto-press can't catch it then). usb2root itself copies its script to `/rw_data/om` (its own
    design); NDG writes nothing persistent.
 
 More detail per launcher: [`tooling/launchers/README.md`](tooling/launchers/README.md).
@@ -197,9 +214,7 @@ can still get in its way, or NDG in its way:
 If something misbehaves, the `session.log` of that plug says what NDG detected, did and refused.
 
 ## Install, use, remove
-1. Download the [latest successful main build](https://github.com/cohaolain/ndg/actions/workflows/build.yml?query=branch%3Amain)
-   (`ndg-stick` under **Artifacts**) or a tagged release if one is available on [Releases](https://github.com/cohaolain/ndg/releases),
-   then follow the matching launcher instructions above. usb2root needs its helper copied into `poc.sh`; extracting the
+1. Download the [latest release](https://github.com/cohaolain/ndg/releases/latest) zip, then follow the matching launcher instructions above. usb2root needs its helper copied into `poc.sh`; extracting the
    archive alone does not install it.
 2. Plug it in with the car on (best: before starting the car).
 3. Open **Settings** and tap the green **NDG ▶** tile (top right).

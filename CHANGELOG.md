@@ -9,33 +9,27 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 
 ### Highlights
 
-**Cluster directions: much better**
+- **Cluster directions, much better.** On the Inster the first versions were janky; they're steadier now, with lanes,
+  the arrival icon and upcoming stops. The car's own navigation no longer draws over Android Auto's directions
+  (`navi_mute`, **Oldcustard**). 3D-High: frames matched to the IONIQ 6's own navigation (**Oldcustard**); EV6
+  confirmed (**ultragain**).
+- **Wireless Android Auto starts faster.** Maps navigation and the EV range data are ready on the first connection.
+- **Preconditioning started by Maps now shows on the Preconditioning page**, and can be stopped there for the
+  current route.
+- **usb2root:** one session per plug, so re-runs no longer stack or restart it (**ultragain**, **beckershoff**).
+- **Logs are safer to share:** MACs, phone and network names, serials, VIN frames in CAN recordings and street names
+  are scrubbed as they're written. Optional system log capture for bug reports.
+- **Settings apply in about a second** (was up to 25 s).
+- **Battery page:** the power chart shows regen in its own colour.
+- **N Sound:** punch, quieter cruising, I5 turbo; follows gear and power on E-GMP cars (**beckershoff**).
+- **More cars:** Kia Ceed SW (**gschuurman**), IONIQ 6 on firmware 260319 (**Oldcustard**), Ioniq 5 (Australia) on
+  240710 (**cheesedasher**, **Sobuno**), EV6 battery and preconditioning decodes (**ultragain**).
+- **Groundwork for CarPlay alongside Android Auto** (untested; hidden unless Untested features is on). Developer
+  tools: Wi-Fi switching and a nav message dump (**Oldcustard**).
+- The hub's Info page shows the build version.
 
-- Inster: the first versions were janky; now steadier, with lanes, the arrival icon and upcoming stops
-- The car's own navigation no longer draws over Android Auto's directions (`navi_mute`, **Oldcustard**)
-- 3D-High (IONIQ 5/6, EV6): frames matched to the IONIQ 6's own navigation (**Oldcustard**); EV6 confirmed (**ultragain**)
-
-**Better**
-
-- Wireless Android Auto starts faster; Maps navigation and EV range are ready on the first connection
-- Preconditioning started by Maps now shows on the Preconditioning page and can be stopped there for the route
-- usb2root: one session per plug, re-runs no longer stack or restart it (**ultragain**, **beckershoff**)
-- Settings apply in about a second (was up to 25 s)
-- Logs are safer to share: MACs, phone/network names, serials, VIN frames and street names are scrubbed as they're written
-- Battery page: regen shown in its own colour on the power chart
-- N Sound: punch, quieter cruising, I5 turbo; follows gear and power on E-GMP (**beckershoff**)
-
-**More cars**
-
-- Kia Ceed SW (**gschuurman**) · IONIQ 6 on fw 260319 (**Oldcustard**) · Ioniq 5 AU on 240710 (**cheesedasher**, **Sobuno**) · EV6 battery and preconditioning decodes (**ultragain**)
-
-**Also**
-
-- Groundwork for CarPlay alongside Android Auto (untested; hidden unless Untested features is on). Thanks to addioCable / LocalPaperAI and LIVI
-- Developer tools: Wi-Fi switching, nav message dump (**Oldcustard**)
-- The hub's Info page shows the build version
-
-Big thanks to **Oldcustard** for the IONIQ 6 work, the biggest outside contribution so far. Still RAM-only: unplug the stick and the car is back to factory.
+Big thanks to **Oldcustard**, whose IONIQ 6 work is the biggest outside contribution so far. Still RAM-only: unplug
+the stick and the car is back to factory.
 
 ### Details
 
@@ -98,6 +92,10 @@ Big thanks to **Oldcustard** for the IONIQ 6 work, the biggest outside contribut
 - CAN decoder: the 22 settings-echo decodes are back.
 - Plug-lock race on start-up (beckershoff); a launcher that re-runs the payload while the stick is in no longer
   restarts the session when the stick's USB id can't be read (beckershoff).
+- Android Auto helper start: when the target's main thread is busy (seen on an EV6: vbtd-51 waiting in futex), the
+  injector now uses another of its threads that is parked in a wait call instead of giving up (ultragain's finding).
+- Startup notice: documented that the auto-press can't work when usb2root starts NDG (it starts after the notice is
+  compiled).
 - Android Auto and CarPlay no longer fight over the Bluetooth bridge. CarPlay keeps its logs when the car is switched
   off.
 
