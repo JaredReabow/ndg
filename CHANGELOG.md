@@ -35,6 +35,9 @@ the stick and the car is back to factory.
 
 #### New
 
+- **addioCable on the same car** is detected. When NDG's wireless Android Auto or CarPlay starts, it stops addioCable
+  for that boot with addioCable's own `off` (nothing deleted). Projection settings shows it and has a two-tap
+  **Remove** that runs addioCable's own uninstall.
 - **Wireless CarPlay** (off by default, untested on a car): the `iap2bt` bridge is built from addioCable's iap2-bridge
   on LIVI. It shares the Android Auto hotspot and Bluetooth bridge, so both can be enabled and the phone that connects
   wins. The `libcpaac` audio shim gives CarPlay audio and Now Playing. It is mounted at plug, before the projection app
@@ -96,6 +99,9 @@ the stick and the car is back to factory.
   injector now uses another of its threads that is parked in a wait call instead of giving up (ultragain's finding).
 - Startup notice: documented that the auto-press can't work when usb2root starts NDG (it starts after the notice is
   compiled).
+- Startup notice: its evidence marks came out garbled (the car's shell misread one line), so the Confirm and Profile
+  notices shared one set.
+- Speed page showed the odometer twice; the Android Auto page had large empty cards at the bottom.
 - Android Auto and CarPlay no longer fight over the Bluetooth bridge. CarPlay keeps its logs when the car is switched
   off.
 
