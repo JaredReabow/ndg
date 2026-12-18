@@ -123,16 +123,32 @@ same lines are written to the stick and applied per car at start-up (`payloads/_
 There is **one build**. Everything RAM-only that an owner would want is on. Anything that transmits on CAN, changes a
 setting of the car, or is meant for development is off until you switch it on.
 
-| | Default | Where to switch it |
+| Feature | Default | Where to switch it |
 |---|---|---|
-| Dashboards (Battery, Speed, ADAS, Climate), CAN Explorer, start-up notice, Settings tile | on | – |
-| N Sound, wireless Android Auto at plug, EV model for Maps | off / on tap (EV model on) | their pages |
-| Cluster turn-by-turn from Android Auto, Maps → preconditioning, manual preconditioning | off | Android Auto page, Preconditioning page |
-| CAN recording to the stick | off | `CAN_RECORD=1` |
-| Untested features on another car / 3D-High theory | off | the warning on each page, NDG Settings › Untested features |
-| **Developer tools**: CAN TX test page, **Telemetry page + scan**, full recon, Wi-Fi + **SSH**, screen video/snapshots, packet capture, split-screen kW widget | **off (hidden)** | NDG Settings › **Developer tools** (one switch; pages appear at once, plug-time parts from the next plug) |
-| SSH | **off** | needs Developer tools **and** "Start SSH at plug" **and** your own `ndg-private.conf` on the stick |
-| SINON row hide/show (**persistent**, original saved on the stick) | on tap only | Tweaks |
+| **NDG itself** | | |
+| ↳ Settings tile and hub | on | – |
+| ↳ Start-up notice: press Confirm automatically (experimental) | on | Tweaks |
+| ↳ Logs scrubbed of MACs, network / phone names, serials, VIN frames | on | NDG Settings (`LOG_RAW=1` keeps them) |
+| ↳ System log capture for bug reports | off | NDG Settings |
+| ↳ CAN recording to the stick (receive-only, VIN frames scrubbed) | on | `CAN_RECORD=0` in `ndg-settings.conf` |
+| **Dashboards**: Battery, Speed, ADAS, Climate, CAN Explorer | on | – |
+| **Android Auto** | | Android Auto page |
+| ↳ Wireless Android Auto at plug | off (start it on the page; on in the Ceed build) | |
+| ↳ EV model for Google Maps (range, arrival battery %) | on | |
+| ↳ Cluster turn-by-turn | off | |
+| ↳↳ Mute the car's own navigation on the cluster while Android Auto guides | on (with turn-by-turn) | |
+| ↳↳ 3D-High: route state, turn cards, destination | on (with turn-by-turn and the 3D-CAN opt-in) | |
+| ↳↳ 3D-High HUD experiments | off | |
+| ↳ Maps → battery preconditioning | off | |
+| ↳ Notice skip, auto-open, navigation priority | off | |
+| **Preconditioning** (manual) | on tap | Preconditioning page |
+| **N Sound** | off (start it on the page) | N Sound page (`NSOUND_AUTO=1` starts it at plug) |
+| **CarPlay** (untested) | off, hidden | needs Untested features |
+| **Untested features** on another car / 3D-High CAN | off | the warning on each page, NDG Settings › Untested features |
+| **Developer tools** | **off (hidden)** | NDG Settings › **Developer tools** (one switch; pages appear at once, plug-time parts from the next plug) |
+| ↳ CAN TX test page, **Telemetry page + scan**, full recon, screen video / snapshots, packet capture, split-screen kW widget, Wi-Fi switching | off | |
+| ↳ **SSH** | off | also needs "Start SSH at plug" and your own `ndg-private.conf` on the stick |
+| **SINON row hide / show** (**persistent**, original saved on the stick) | on tap only | Tweaks |
 
 The Telemetry page's notes on what the head unit can upload and how it leaves the car are in
 [`tooling/modules/recon/README.md`](tooling/modules/recon/README.md) ("Upload paths"). Private markers for the scan (for
