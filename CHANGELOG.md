@@ -5,7 +5,9 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 (`v2026.12.12-59-ge1f99d0`), plus `-dirty` when it was built from uncommitted changes. How to cut a release:
 [`tooling/builds/README.md`](tooling/builds/README.md).
 
-## Unreleased (since v2026.12.12)
+## Unreleased (since v2026.12.18)
+
+## v2026.12.18 (18 December 2026)
 
 ### Highlights
 
