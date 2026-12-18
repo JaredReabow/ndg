@@ -26,6 +26,14 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
   - the factory navigation's own byte layout;
   - on 3D-High cars, route state, lanes, TBT cards and destination matched to an IONIQ 6's own frames (Oldcustard);
   - `navi_mute` silences the car's own navigation on the cluster while Android Auto guides (`AA_NAVI_MUTE`).
+- **Developer Wi-Fi tools** (Wi-Fi / SSH page, Switch tab; need developer tools): switch between the projection
+  hotspot and home Wi-Fi + SSH, a second Wi-Fi link (`WIFI_DUAL`, off) and a DLT dump of the cluster / HUD navigation
+  messages (Oldcustard).
+- **3D-High cluster options** (beckershoff): `AA_TBT_FORCE_CLASSIC` sends the classic cluster messages instead of the
+  translated ones, and `AA_TBT_FAR3D` uses the far-turn distance layout seen on an Ioniq 5 (off: it contradicts the
+  IONIQ 6 capture).
+- **N Sound on E-GMP cars** (beckershoff): reacts to the gear selector and uses drive power as the load;
+  `NSOUND_PIPE_MS` adds a buffer if the sound stutters.
 - **Navigation priority** (`AA_NAV_FOCUS`): chooses which navigation wins when both the car's and Android Auto's guide.
 - **Profile** (untested): Driver Attention Warning and speed-limit warning, applied on command.
 - **System log capture** for bug reports (`SYSLOG_CAPTURE`). Logs scrub MACs, network and phone names and serials
@@ -59,13 +67,15 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
   while Android Auto guides.
 - Battery page power line stayed violet after regen.
 - CAN decoder: the 22 settings-echo decodes are back.
-- Plug-lock race on start-up (beckershoff).
+- Plug-lock race on start-up (beckershoff); a launcher that re-runs the payload while the stick is in no longer
+  restarts the session when the stick's USB id can't be read (beckershoff).
 - Android Auto and CarPlay no longer fight over the Bluetooth bridge. CarPlay keeps its logs when the car is switched
   off.
 
 ### Thanks
 
 Oldcustard (IONIQ 6 / fw 260319: 3D-High cluster frames, lanes, TBT cards, `navi_mute`, the shim gate, the hotspot and
-DHCP guards), beckershoff (plug-lock race fix, Android Auto wireless hardening, IONIQ 5 3D-High CAN), gschuurman (Kia
+DHCP guards, the Wi-Fi switch and DLT dump), beckershoff (plug-lock race fix, Android Auto wireless hardening, IONIQ 5 3D-High CAN, E-GMP N Sound, classic cluster
+messages), gschuurman (Kia
 Ceed), ultragain (EV6 tests and live preconditioning findings, #4), cheesedasher and Sobuno (fw 240710 and usb2root
 reports, #3), LocalPaperAI / addioCable (the CarPlay bridge this builds on).

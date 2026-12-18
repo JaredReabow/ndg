@@ -57,6 +57,11 @@ frames altogether (AA_NAVI_MUTE=1). `AA_TBT_NATIVE_LANES=1` restores the old yie
 
 ## On-car checks for the 2026-12-17 build
 
+- Home Wi-Fi + SSH at plug (DEBUG_TOOLS=1, SSH_AUTO=1) after the move to modules/ssh/_home_wifi.sh; Wi-Fi / SSH ›
+  Switch: home <-> AA hotspot; WIFI_DUAL second link; DLT dump after a drive with the car's own navigation.
+- Rebuilt CANService (beckershoff port): dry-run only so far. On 3D-High: AA_TBT_FORCE_CLASSIC, AA_TBT_FAR3D (Ioniq 5).
+- E-GMP N Sound: gear and kW load; NSOUND_PIPE_MS if it stutters.
+
 - Wireless AA fast start (AA_FAST_START=1): S2 inject / ListenSPP / phone connected uptimes (was ~93 / ~103 s, aim
   ~50 / ~60 s); "S2b shims before ListenSPP" line; first session has nav + EV model. Fallback: switch it off, replug.
 - navi_mute on the Inster: arms (AppNavi build-id matches the 260127 landmarks) or refuses cleanly; no AppNavi strips.
@@ -81,16 +86,9 @@ behaviour); re-record a capture (parked + a short drive) and rebase the tests.
 
 ## Contributors' work not yet ported
 
-- beckershoff claude/aa-wireless-hardening, 9 commits of 2026-12-17 (after the b1b5482 merge): E-GMP gear selector and
-  drive power for N Sound, 3D-High speed feed, n-sound pipe cushion, 3D-High far-turn 0x4CC distance + hold/flicker,
-  HUD frames (AA_TBT_HUD opt-in), blank HUD maneuver list, usb2root re-fire guard (compare with our plug-id guard).
-- Issue #4 (EV6 MY22 EU, 260128): 3D-High cluster TBT and Maps preconditioning (0x0C7 + 0x4ED) confirmed live by the
-  reporter; README / MODULES.conf still call 3D-High CAN transmit "theory, never tried". Credit the reporter.
 - Issue #3 (Ioniq 5 AU, 240710): EV model end-to-end confirmed; 240710 already a "try" tier in _support.sh.
 - cheesedasher 6436c98: 240710 provisional can-rx overrides.
 
-- Oldcustard 5f1edfd / e541f6a: Wi-Fi switching payloads 30-33 and dual Wi-Fi (needs our home-Wi-Fi client moved out of
-  payload.sh into the ssh module first), payload 34 (DLT dump).
 - Oldcustard / gschuurman resident (persistent) install: opt-in, untested-flagged; combine gschuurman's installer UI with
   Oldcustard's guards (fw pin, crash-loop, disabled file, stick wins); never CAN TX without a stick.
 - addioCable 32c17d7 / f311a26: CarPlay phone switcher QML, wired-or-wireless popup text (need an app reload on-car).
