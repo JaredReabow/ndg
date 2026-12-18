@@ -120,6 +120,14 @@ ns_start(){
     n=0; max=1; [ "$NS_MODE" = run ] && max=30           # run: aplay can fail while the audio stack starts -> retry ~90 s
     while [ $n -lt $max ] && [ ! -f "$NS_STOPF" ]; do
       ns_st "on: $NS_MODE (dev $NS_DEV)"
+      # start-up timing (silent for 13-55 s after Start on some plugs): uptime at pipeline start, then the running playback
+      # substreams' state + hw/appl pointers at +1, +3, +8 and +20 s (a stalled device shows a frozen hw_ptr). Read-only /proc.
+      ns_lg "timing: pipeline start at uptime $(cut -d' ' -f1 /proc/uptime) (try $((n+1)))"
+      ( for w in 1 2 5 12; do sleep $w
+          for st in /proc/asound/card*/pcm*p/sub*/status; do [ -f "$st" ] || continue
+            _s=$( { tr '\n' ' ' < "$st"; } 2>/dev/null | sed 's/  */ /g'); case "$_s" in *closed*|'') continue;; esac
+            ns_lg "timing: $(cut -d' ' -f1 /proc/uptime) ${st#/proc/asound/}: $_s"; done
+        done ) </dev/null >/dev/null 2>&1 &
       NS_PIPE_MS=$NS_PIPE $NS_NICE "$NS_STG/ndg_nsound" "$NS_MODE" $NS_SECS 2>>"$NS_RL" | $NS_NICE aplay -q -D "$NS_DEV" -t raw -f S16_LE -r 48000 -c 2 -B $((NS_BUF*1000)) -F $((NS_BUF*250)) >>"$NS_RL" 2>&1
       rc=$?; ns_lg "pipeline ended (aplay rc=$rc, try $((n+1))/$max)"
       [ "$NS_MODE" = run ] || { [ $rc != 0 ] && [ ! -f "$NS_STOPF" ] && NS_AERR=$rc; break; }

@@ -65,7 +65,7 @@ sleep 1.2; for v in 0 3; do echo p > "$CH/NSOUND_PROFILE_$v"; done; sleep 1.1; c
 grep -q '"pf":"I5 turbo"' "$ST" && ok "a hub pick (choice file newer than the settings) switches the engine within ~1 s" || ko "pick: $(grep -o '"pf":"[^"]*"' "$ST")"
 rm -f "$T/roll"; sleep 2.5; [ "$(st)" = auto-stop ] || ko "did not stop (creep test)"; touch "$T/creep"; sleep 1
 [ "$(st)" = run ] && grep -q "start (drive torque)" "$T/v2.err" && ok "creep torque in D (12 Nm at 0 km/h, brake released) wakes the engine" || ko "creep wake: $(st)"; rm -f "$T/creep"
-grep -q "sum: st" "$T/v2.err" && grep -q "^ndg_nsound run: profile" "$T/v2.err" && ok "diagnostics: header + 10 s summary lines on stderr (the stick log)" || ko "diag $(head -3 "$T/v2.err")"
+grep -q "sum: .*| st " "$T/v2.err" && grep -q "^ndg_nsound run: profile" "$T/v2.err" && ok "diagnostics: header + 10 s summary lines on stderr (the stick log)" || ko "diag $(head -3 "$T/v2.err")"
 kill -TERM $SP; wait $SP; rm -f "$T/feed.on"; wait $FP 2>/dev/null
 for f in 1 2 3; do printf 'NSOUND_FLY=%s\n' $f > "$T/f.conf"; NS_SETTINGS="$T/f.conf" NS_RENDER_LOG="$T/f$f.log" "$B" render demo "$T/f.wav" 0 2>/dev/null
   eval r$f=$(awk '$1>=5.9 && $1<6.0 {print $3; exit}' "$T/f$f.log"); done

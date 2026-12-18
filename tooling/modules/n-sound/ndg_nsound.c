@@ -603,9 +603,16 @@ static void demo_input(double t, in_t *in){
 /* ------------------------------------------------------------------ output */
 static int out_fd = 1; static volatile sig_atomic_t stop_req;
 static void on_term(int s){ (void)s; stop_req = 1; }
+/* start-up / stall timing (why N Sound can be silent for seconds after Start): the first block's wall time, and every
+   write into aplay's pipe that blocks >= 150 ms (aplay not reading = the audio device is not taking data). */
+static long g_nblocked, g_first_logged; static double g_t_start, g_blocked_s;
 static int put_block(int16_t *buf, int frames){
-  const char *b = (const char *)buf; size_t n = (size_t)frames * 4;
+  const char *b = (const char *)buf; size_t n = (size_t)frames * 4; double t1 = now_s();
   while (n){ ssize_t w = write(out_fd, b, n); if (w < 0){ if (errno == EINTR) continue; return -1; } b += w; n -= w; }
+  double dt = now_s() - t1;
+  if (!g_first_logged){ g_first_logged = 1; fprintf(stderr, "timing: first audio block written %.3f s after the synth started\n", now_s() - g_t_start); }
+  if (dt >= 0.15){ g_nblocked++; g_blocked_s += dt;
+    if (g_nblocked <= 20) fprintf(stderr, "timing: write to aplay blocked %.3f s at %.1f s after start (aplay not reading)\n", dt, now_s() - g_t_start); }
   return 0; }
 static void write_status(const in_t *in, const char *st, double in_age){
   if (!strcmp(p_status, "-")) return;
@@ -627,6 +634,7 @@ static int realtime(int mode, double secs){            /* mode 0 live, 1 demo, 2
   int pms; { const char *pe = getenv("NS_PIPE_MS"); pms = pe ? atoi(pe) : 20; if (pms < 20) pms = 20; if (pms > 1000) pms = 1000; }
   fcntl(out_fd, 1031 /* F_SETPIPE_SZ */, pms <= 20 ? 4096 : pms * SR * 2 * 2 / 1000);
   double ahead_max = pms * 0.85 / 1000.0; if (ahead_max < 0.15) ahead_max = 0.15;   /* produce up to this far ahead (keeps the pipe full) */
+  g_t_start = now_s();
   read_settings(); calibrate(); memset(&E, 0, sizeof E); engine_init(S.prof); E.engine_on = 1; E.rgl_prev = -1; E.prnd_prev = -1; E.prnd = -1; engine_wake(0);
   g_logev = 1; double nsum = 0;
   fprintf(stderr, "ndg_nsound %s: profile %d %s vol %d pops %d shifts %d paddle %d fly %d idle_s %d maxkmh %d headroom %d punch %d cruise %d s -%d%% +-%d%%\n",
@@ -657,8 +665,8 @@ static int realtime(int mode, double secs){            /* mode 0 live, 1 demo, 2
     if (put_block(buf, BLK) < 0) return 3;                 /* aplay gone */
     nblk++;
     if (t >= nsum){ nsum = t + 10; time_t tt = time(NULL); struct tm tm; localtime_r(&tt, &tm);
-      fprintf(stderr, "%02d:%02d:%02d sum: st %s fresh %d in_age %.1f | spd %.1f ap %d brk %d rgl %d tq %.1f | rpm %.0f gear %d load %.2f ovr %.2f on %d | prof %d vol %d fly %d | pops %ld shifts %ld\n",
-              tm.tm_hour, tm.tm_min, tm.tm_sec, mode ? "demo/tone" : (!in.fresh ? "no-data" : (E.engine_on ? "run" : "auto-stop")), in.fresh, now_s() - lastTchg,
+      fprintf(stderr, "%02d:%02d:%02d sum: lag %.2f blk %ld/%.1fs | st %s fresh %d in_age %.1f | spd %.1f ap %d brk %d rgl %d tq %.1f | rpm %.0f gear %d load %.2f ovr %.2f on %d | prof %d vol %d fly %d | pops %ld shifts %ld\n",
+              tm.tm_hour, tm.tm_min, tm.tm_sec, (now_s() - t0) - t, g_nblocked, g_blocked_s, mode ? "demo/tone" : (!in.fresh ? "no-data" : (E.engine_on ? "run" : "auto-stop")), in.fresh, now_s() - lastTchg,
               in.spd, in.ap, in.brk, in.rgl, in.tq, E.rpm, E.gear, E.load, E.ovr, E.engine_on, S.prof, S.vol, S.fly, E.npop, E.nshift); }
     if (t >= nstat){ write_status(&in, mode == 1 ? "demo" : (mode == 2 ? "tone" : (!in.fresh ? "no-data" : (E.engine_on ? "run" : "auto-stop"))), now_s() - lastTchg); nstat = t + 0.2; }
     if (last) break;
