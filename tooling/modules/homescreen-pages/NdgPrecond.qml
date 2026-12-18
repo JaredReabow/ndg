@@ -26,16 +26,21 @@ Item {
     }
     function setting(k, d) { return pg.set[k] !== undefined ? pg.set[k] : d }
     function pick(key, val) {
-        var o = {}; for (var k in pg.set) o[k] = pg.set[k]; o[key] = val; pg.set = o; pg.pending = key; pendT.restart()
+        var o = {}; for (var k in pg.set) o[k] = pg.set[k]; o[key] = val; pg.set = o; pg.hold(key, val)
         readTo("/tmp/.ndg_tap/aa/" + key + "_" + val, function(t) {
             if (t === "") { if (pg.hub) pg.hub.tapMsg = "choice file missing - re-plug the stick"; return }
             if (pg.hub) pg.hub.tap("core.settings-apply")
         })
     }
-    Timer { id: pendT; interval: 4000; onTriggered: pg.pending = "" }
+    // picks shown at once and held until /tmp/.ndg_settings.conf agrees (settings-apply can take several seconds on the
+    // head unit; the old 4 s window let a toggle flip back before the save landed), at most 20 s
+    property var held: ({})
+    function hold(k, v) { var h = {}; for (var x in pg.held) h[x] = pg.held[x]; h[k] = { v: v, t: Date.now() }; pg.held = h; pg.pending = k }
+    function unheld(o) { var h = {}, n = Date.now(); for (var k in pg.held) { var e = pg.held[k]; if (o[k] !== e.v && n - e.t < 20000) { o[k] = e.v; h[k] = e } }
+                         pg.held = h; if (h[pg.pending] === undefined) pg.pending = ""; return o }
     Timer { interval: 2000; running: true; repeat: true; triggeredOnStart: true
-        onTriggered: pg.readTo("/tmp/.ndg_settings.conf", function(t) { if (pg.pending !== "" || t === "") return
-            var o = {}, l = t.split("\n"); for (var i = 0; i < l.length; i++) { var m = l[i].match(/^([A-Z][A-Z0-9_]+)=(\d+)/); if (m) o[m[1]] = Number(m[2]) } pg.set = o }) }
+        onTriggered: pg.readTo("/tmp/.ndg_settings.conf", function(t) { if (t === "") return
+            var o = {}, l = t.split("\n"); for (var i = 0; i < l.length; i++) { var m = l[i].match(/^([A-Z][A-Z0-9_]+)=(\d+)/); if (m) o[m[1]] = Number(m[2]) } pg.set = pg.unheld(o) }) }
     Timer { interval: 1000; running: pg.visible; repeat: true; triggeredOnStart: true
         onTriggered: {
             pg.nowS = Date.now() / 1000

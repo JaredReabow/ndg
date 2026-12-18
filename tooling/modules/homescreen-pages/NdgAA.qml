@@ -53,10 +53,10 @@ Item {
     }
     function refresh() {
         readFile("/tmp/.ndg_settings.conf", function(t) {
-            if (t === "" || pg.pending !== "") return
+            if (t === "") return
             var s = {}, l = t.split("\n")
             for (var i = 0; i < l.length; i++) { var m = l[i].match(/^(AA_[A-Z_]+|LOG_RAW)=(\d+)/); if (m) s[m[1]] = Number(m[2]) }
-            if (s.AA_DPI !== undefined) pg.set = s
+            if (s.AA_DPI !== undefined) pg.set = pg.unheld(s)
         })
         readFile("/tmp/.ndg_aa_status", function(t) { pg.aaStatus = t.replace(/\s+$/, "") })
         readFile("/tmp/.ndg_aa_ssid", function(t) { var v = t.replace(/[^A-Za-z0-9._-]/g, ""); if (v !== "") pg.ssid = v })
@@ -69,10 +69,15 @@ Item {
         })
     }
     Timer { interval: 2000; running: true; repeat: true; triggeredOnStart: true; onTriggered: pg.refresh() }
-    Timer { id: pendT; interval: 4000; onTriggered: pg.pending = "" }
+    // picks shown at once and held until /tmp/.ndg_settings.conf agrees (settings-apply can take several seconds on the
+    // head unit; the old 4 s window let a toggle flip back before the save landed), at most 20 s
+    property var held: ({})
+    function hold(k, v) { var h = {}; for (var x in pg.held) h[x] = pg.held[x]; h[k] = { v: v, t: Date.now() }; pg.held = h; pg.pending = k }
+    function unheld(o) { var h = {}, n = Date.now(); for (var k in pg.held) { var e = pg.held[k]; if (o[k] !== e.v && n - e.t < 20000) { o[k] = e.v; h[k] = e } }
+                         pg.held = h; if (h[pg.pending] === undefined) pg.pending = ""; return o }
     // pick: read the choice file, then tap 62 (the runner runs it in the background)
     function pick(key, val) {
-        var s = {}; for (var k in pg.set) s[k] = pg.set[k]; s[key] = val; pg.set = s; pg.pending = key; pendT.restart()
+        var s = {}; for (var k in pg.set) s[k] = pg.set[k]; s[key] = val; pg.set = s; pg.hold(key, val)
         readFile("/tmp/.ndg_tap/aa/" + key + "_" + val, function(t) {
             if (t === "") { if (pg.hub) pg.hub.tapMsg = "choice file missing - re-plug the stick"; return }
             if (pg.hub) pg.hub.tap("core.settings-apply")

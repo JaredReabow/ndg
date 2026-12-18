@@ -19,7 +19,7 @@ Item {
     }
     function refresh() {
         readFile("/tmp/.ndg_settings.conf", function(t) {
-            if (t === "" || pg.pending !== "") return
+            if (t === "") return
             var s = {}, l = t.split("\n")
             for (var i = 0; i < l.length; i++) {
                 var m = l[i].match(/^(CP_[A-Z_]+|TRY_UNTESTED)=(\d+)/)
@@ -27,16 +27,21 @@ Item {
             }
             if (s.CP_WIRELESS_AUTO === undefined) s.CP_WIRELESS_AUTO = 0
             if (s.CP_AUDIO_SHIM === undefined) s.CP_AUDIO_SHIM = 1
-            pg.set = s
+            pg.set = pg.unheld(s)
         })
         readFile("/tmp/.ndg_carplay_status", function(t) { pg.statusText = t.replace(/\s+$/, "") })
         readFile("/tmp/.ndg_carplay.pid", function(t) { pg.pidText = t.replace(/\s+$/, "") })
     }
     Timer { interval: 2000; running: true; repeat: true; triggeredOnStart: true; onTriggered: pg.refresh() }
-    Timer { id: pendT; interval: 4000; onTriggered: pg.pending = "" }
+    // picks shown at once and held until /tmp/.ndg_settings.conf agrees (settings-apply can take several seconds on the
+    // head unit; the old 4 s window let a toggle flip back before the save landed), at most 20 s
+    property var held: ({})
+    function hold(k, v) { var h = {}; for (var x in pg.held) h[x] = pg.held[x]; h[k] = { v: v, t: Date.now() }; pg.held = h; pg.pending = k }
+    function unheld(o) { var h = {}, n = Date.now(); for (var k in pg.held) { var e = pg.held[k]; if (o[k] !== e.v && n - e.t < 20000) { o[k] = e.v; h[k] = e } }
+                         pg.held = h; if (h[pg.pending] === undefined) pg.pending = ""; return o }
     function pick(key, value) {
         var s = {}; for (var k in pg.set) s[k] = pg.set[k]
-        s[key] = value; pg.set = s; pg.pending = key; pendT.restart()
+        s[key] = value; pg.set = s; pg.hold(key, value)
         readFile("/tmp/.ndg_tap/aa/" + key + "_" + value, function(t) {
             if (t === "") { if (pg.hub) pg.hub.tapMsg = "choice file missing — re-plug the stick"; return }
             if (pg.hub) pg.hub.tap("core.settings-apply")

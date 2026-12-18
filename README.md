@@ -134,14 +134,15 @@ setting of the car, or is meant for development is off until you switch it on.
 | ↳ CAN recording to the stick (receive-only, VIN frames scrubbed) | on | `CAN_RECORD=0` in `ndg-settings.conf` |
 | **Dashboards**: Battery, Speed, ADAS, Climate, CAN Explorer | on | – |
 | **Android Auto** | | Android Auto page |
-| ↳ Wireless Android Auto at plug | off (start it on the page; on in the Ceed build) | |
+| ↳ Wireless Android Auto at plug | on | |
 | ↳ EV model for Google Maps (range, arrival battery %) | on | |
-| ↳ Cluster turn-by-turn | off | |
+| ↳ Cluster turn-by-turn | on | |
 | ↳↳ Mute the car's own navigation on the cluster while Android Auto guides | on (with turn-by-turn) | |
 | ↳↳ 3D-High: route state, turn cards, destination | on (with turn-by-turn and the 3D-CAN opt-in) | |
 | ↳↳ 3D-High HUD experiments | off | |
-| ↳ Maps → battery preconditioning | off | |
-| ↳ Notice skip, auto-open, navigation priority | off | |
+| ↳ Maps → battery preconditioning | on for charging stops ("any destination" on the page) | |
+| ↳ Notice skip, auto-open | off | |
+| ↳ Navigation priority (Android Auto and CarPlay) | factory | Projection settings |
 | **Preconditioning** (manual) | on tap | Preconditioning page |
 | **N Sound** | off (start it on the page) | N Sound page (`NSOUND_AUTO=1` starts it at plug) |
 | **CarPlay** (untested) | off, hidden | needs Untested features |

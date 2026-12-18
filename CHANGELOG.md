@@ -13,6 +13,8 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
   the arrival icon and upcoming stops. The car's own navigation no longer draws over Android Auto's directions
   (`navi_mute`, **Oldcustard**). 3D-High: frames matched to the IONIQ 6's own navigation (**Oldcustard**); EV6
   confirmed (**ultragain**).
+- **Android Auto is on out of the box** on a fresh stick: wireless Android Auto at plug, the Maps EV range model,
+  cluster turn-by-turn and Maps preconditioning for charging stops. Sticks that already saved a choice keep it.
 - **Wireless Android Auto starts faster.** Maps navigation and the EV range data are ready on the first connection.
 - **Preconditioning started by Maps now shows on the Preconditioning page**, and can be stopped there for the
   current route.
@@ -79,6 +81,12 @@ the stick and the car is back to factory.
 
 #### Changed
 
+- New defaults: wireless Android Auto at plug, cluster turn-by-turn (`AA_CLUSTER_TBT`) and Maps preconditioning for
+  charging stops (`AA_PRECOND=1`) are on; the EV range model already was. They apply to a new stick or one whose
+  `ndg-settings.conf` has no value for them yet.
+- Navigation priority (Projection settings) is named for what it is: one setting for Android Auto and CarPlay
+  ("AA/CarPlay wins", not "AA wins" / "Maps").
+- CarPlay carries the "untested" tag in the sidebar, like Profile, when Untested features shows it.
 - Hub reorganised: Projection settings (navigation priority, SSH), Battery page power moved to NDG Settings, and the
   untested features flag (`untested` in MODULES.conf).
 - 3D-High CAN transmit is still behind two opt-ins, but owners have now tried it: cluster turn-by-turn on an IONIQ 6,
@@ -89,6 +97,9 @@ the stick and the car is back to factory.
 #### Fixed
 
 - Settings toggles took 9–25 s to apply, and a switch could flip back meanwhile. They now apply in about a second.
+- A toggle could still flip back for a moment when the save took more than 4 s (Untested features: on, off, on, then
+  Profile vanished). A pick now stays shown until the saved settings agree (at most 20 s), and the sidebar follows it
+  at once.
 - HU CAN-TX and audio taps lagged up to about 35 s (a byte-at-a-time read loop).
 - Lanes: the stray "30 m" strips and strips on long straights came from the car's own navigation. They no longer show
   while Android Auto guides.

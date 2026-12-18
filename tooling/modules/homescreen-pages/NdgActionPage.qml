@@ -23,13 +23,17 @@ Item {
     // stick settings (the hub's choice files, see payload.sh)
     property var set: ({})
     property string pending: ""
-    Timer { id: pendT; interval: 4000; onTriggered: ap.pending = "" }
+    // picks shown at once and held until /tmp/.ndg_settings.conf agrees (settings-apply can take several seconds on the
+    // head unit; the old 4 s window let a toggle flip back before the save landed), at most 20 s
+    property var held: ({})
+    function hold(k, v) { var h = {}; for (var x in ap.held) h[x] = ap.held[x]; h[k] = { v: v, t: Date.now() }; ap.held = h; ap.pending = k }
+    function unheld(o) { var h = {}, n = Date.now(); for (var k in ap.held) { var e = ap.held[k]; if (o[k] !== e.v && n - e.t < 20000) { o[k] = e.v; h[k] = e } }
+                         ap.held = h; if (h[ap.pending] === undefined) ap.pending = ""; return o }
     Timer { interval: 2000; running: ap.visible; repeat: true; triggeredOnStart: true
-        onTriggered: ap.readTo("/tmp/.ndg_settings.conf", function(t) { if (ap.pending !== "") return
-                         var o = {}, l = t.split("\n"); for (var i = 0; i < l.length; i++) { var m = l[i].match(/^([A-Z][A-Z0-9_]+)=(\d+)/); if (m) o[m[1]] = Number(m[2]) } ap.set = o }) }
+        onTriggered: ap.readTo("/tmp/.ndg_settings.conf", function(t) { var o = {}, l = t.split("\n"); for (var i = 0; i < l.length; i++) { var m = l[i].match(/^([A-Z][A-Z0-9_]+)=(\d+)/); if (m) o[m[1]] = Number(m[2]) } ap.set = ap.unheld(o) }) }
     function setting(k, d) { return ap.set[k] !== undefined ? ap.set[k] : d }
     function pick(key, val) {
-        var s = {}; for (var k in ap.set) s[k] = ap.set[k]; s[key] = val; ap.set = s; ap.pending = key; pendT.restart()
+        var s = {}; for (var k in ap.set) s[k] = ap.set[k]; s[key] = val; ap.set = s; ap.hold(key, val); if (ap.hub && ap.hub.hold) ap.hub.hold(key, val)
         ap.readTo("/tmp/.ndg_tap/aa/" + key + "_" + val, function(t) {
             if (t === "") { if (ap.hub) ap.hub.tapMsg = "choice file missing - re-plug the stick"; return }
             if (ap.hub) ap.hub.tap("core.settings-apply") })

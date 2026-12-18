@@ -101,10 +101,18 @@ Item {
     property bool buildDebug: !bj || bj.debug !== 0 || dbgOn
     property int showIds: -1
     property int batPsrc: 0                // BAT_PSRC (NDG Settings): Battery page power 0 auto (pack, else motor) / 1 pack / 2 motor
+    // a pick on a settings card (NdgActionPage.pick -> hub.hold) shows at once and is held until the file agrees (max 20 s),
+    // so the sidebar follows the toggle instead of flipping back while settings-apply is still saving
+    property var held: ({})
+    function hold(k, v) { var h = {}; for (var x in hub.held) h[x] = hub.held[x]; h[k] = { v: v, t: Date.now() }; hub.held = h
+                          if (k === "TRY_UNTESTED") hub.untOn = v === 1; if (k === "DEBUG_TOOLS") hub.dbgOn = v === 1; if (k === "UI_SHOW_CAN_IDS") hub.showIds = v }
+    function heldNum(t, k) { var m = t.match(new RegExp("^" + k + "=(\\d+)", "m")), v = m ? Number(m[1]) : -1, e = hub.held[k]
+                             if (e) { if (v === e.v || Date.now() - e.t >= 20000) { var h = {}; for (var x in hub.held) if (x !== k) h[x] = hub.held[x]; hub.held = h } else v = e.v }
+                             return v }
     Timer { interval: 2000; running: true; repeat: true; triggeredOnStart: true
-        onTriggered: hub.readTo("/tmp/.ndg_settings.conf", function(t) { var m = t.match(/^UI_SHOW_CAN_IDS=(\d)/m); hub.showIds = m ? Number(m[1]) : -1
-                                                                           var d = t.match(/^DEBUG_TOOLS=(\d)/m); hub.dbgOn = !!(d && d[1] === "1")
-                                                                           var u = t.match(/^TRY_UNTESTED=(\d)/m); hub.untOn = !!(u && u[1] === "1")
+        onTriggered: hub.readTo("/tmp/.ndg_settings.conf", function(t) { hub.showIds = hub.heldNum(t, "UI_SHOW_CAN_IDS")
+                                                                           hub.dbgOn = hub.heldNum(t, "DEBUG_TOOLS") === 1
+                                                                           hub.untOn = hub.heldNum(t, "TRY_UNTESTED") === 1
                                                                            var b = t.match(/^BAT_PSRC=(\d)/m); hub.batPsrc = b ? Number(b[1]) : 0 }) }
     property bool pageTech: { var ps = hub.nav.pages || []; for (var i = 0; i < ps.length; i++) if (ps[i].p === hub.page) return ps[i].x === 1; return false }
     property bool debug: pageTech || (showIds >= 0 ? showIds === 1 : buildDebug)
@@ -247,7 +255,7 @@ Item {
                         Rectangle { visible: hub.page === modelData.p; x: 0; y: 10; width: 4; height: parent.height - 20; radius: 2; color: "#5BD17A" }
                         Text { anchors.verticalCenter: parent.verticalCenter; x: 20; color: hub.page === modelData.p ? "#FFFFFF" : "#D7DADD"
                                font.family: hub.page === modelData.p ? "HKMC_FONT_B" : "HKMC_FONT_R"; font.pixelSize: 22; text: modelData.t || "" }
-                        Text { property string tr: modelData.h ? "ok" : hub.tier(modelData.m)
+                        Text { property string tr: modelData.h ? "ok" : (hub.isUnt(modelData.m) && hub.tier(modelData.m) !== "no" ? "try" : hub.tier(modelData.m))   // untested = 1 (untmods): tagged on every car
                                visible: tr === "try" || tr === "no" || tr === "theory"; anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: 12
                                color: tr === "no" ? "#8A8F96" : (tr === "theory" ? "#E07A5F" : "#D9A441"); font.family: "HKMC_FONT_R"; font.pixelSize: 14
                                text: tr === "no" ? "locked" : (tr === "theory" ? "theory" : "untested") }

@@ -26,12 +26,12 @@ Item {
     }
     function refresh() {
         readFile("/tmp/.ndg_settings.conf", function(t) {
-            if (t === "" || pg.pending !== "") return
+            if (t === "") return
             var s = {}, l = t.split("\n")
             for (var i = 0; i < l.length; i++) { var m = l[i].match(/^([A-Z][A-Z0-9_]+)=(\d+)/); if (m) s[m[1]] = Number(m[2]) }
             if (s.PROJ_AP_CH === undefined) s.PROJ_AP_CH = 149
             if (s.AA_AP_HIDDEN === undefined) s.AA_AP_HIDDEN = 0
-            pg.set = s
+            pg.set = pg.unheld(s)
         })
         readFile("/tmp/.ndg_aa_ssid", function(t) { var v = t.replace(/[^A-Za-z0-9._-]/g, ""); if (v !== "") pg.ssid = v })
         readFile("/tmp/.ndg_navfocus.json", function(t) { try { pg.nf = t ? JSON.parse(t) : ({}) } catch (e) { pg.nf = ({}) } })
@@ -39,10 +39,15 @@ Item {
     }
     Timer { id: addioT; interval: 6000; onTriggered: pg.addioArm = false }
     Timer { interval: 2000; running: pg.visible; repeat: true; triggeredOnStart: true; onTriggered: pg.refresh() }
-    Timer { id: pendT; interval: 4000; onTriggered: pg.pending = "" }
+    // picks shown at once and held until /tmp/.ndg_settings.conf agrees (settings-apply can take several seconds on the
+    // head unit; the old 4 s window let a toggle flip back before the save landed), at most 20 s
+    property var held: ({})
+    function hold(k, v) { var h = {}; for (var x in pg.held) h[x] = pg.held[x]; h[k] = { v: v, t: Date.now() }; pg.held = h; pg.pending = k }
+    function unheld(o) { var h = {}, n = Date.now(); for (var k in pg.held) { var e = pg.held[k]; if (o[k] !== e.v && n - e.t < 20000) { o[k] = e.v; h[k] = e } }
+                         pg.held = h; if (h[pg.pending] === undefined) pg.pending = ""; return o }
     function pick(key, value) {
         var s = {}; for (var k in pg.set) s[k] = pg.set[k]
-        s[key] = value; pg.set = s; pg.pending = key; pendT.restart()
+        s[key] = value; pg.set = s; pg.hold(key, value)
         readFile("/tmp/.ndg_tap/aa/" + key + "_" + value, function(t) {
             if (t === "") { if (pg.hub) pg.hub.tapMsg = "choice file missing - re-plug the stick"; return }
             if (pg.hub) pg.hub.tap("core.settings-apply")
@@ -59,12 +64,12 @@ Item {
             id: col; width: parent.width - 14; spacing: 14
                     // ---- navigation priority (AA_NAV_FOCUS; moved here from the Android Auto page) ----
             NdgCard {
-                width: parent.width; height: 230; title: "Navigation priority"; note: "car navigation vs Android Auto"
-                help: "Factory: only one navigation guides at a time - starting the car's navigation stops Google Maps guidance, and starting Maps cancels the car's route. Android Auto wins: the car's navigation no longer stops Maps (Maps starting still cancels the car's route). Both: neither stops the other. Car wins: while the car's navigation guides, Maps is refused. RAM-only patch of the projection app's two focus handlers, applies at once. While the car's navigation guides it owns the cluster: the Android Auto cluster arrows and the Maps preconditioning pause (no clear) and resume when it stops."
+                width: parent.width; height: 230; title: "Navigation priority"; note: "car navigation vs Android Auto / CarPlay"
+                help: "One setting for both phone projections (Android Auto and CarPlay): the patch sits in the projection app both run in. Factory: only one navigation guides at a time - starting the car's navigation stops the phone's guidance (Google Maps, Apple Maps, Waze...), and starting phone guidance cancels the car's route. AA/CarPlay wins: the car's navigation no longer stops the phone's guidance (phone guidance starting still cancels the car's route). Both: neither stops the other. Car wins: while the car's navigation guides, phone guidance is refused. RAM-only patch of the projection app's two focus handlers, applies at once. While the car's navigation guides it owns the cluster: the phone's cluster arrows and the Maps preconditioning pause (no clear) and resume when it stops."
                 Row { x: 0; y: 0; spacing: 10
                     Repeater {
-                        model: [ { v: 0, t: "Factory", d: "last one wins" }, { v: 1, t: "AA wins", d: "car can't stop Maps" },
-                                 { v: 2, t: "Both", d: "neither stops" }, { v: 3, t: "Car wins", d: "Maps refused" } ]
+                        model: [ { v: 0, t: "Factory", d: "last one wins" }, { v: 1, t: "AA/CarPlay wins", d: "car can't stop the phone" },
+                                 { v: 2, t: "Both", d: "neither stops" }, { v: 3, t: "Car wins", d: "phone nav refused" } ]
                         Rectangle { width: Math.min(240, (parent.parent.width - 30) / 4); height: 92; radius: 14; color: pg.chip((pg.set.AA_NAV_FOCUS || 0) === modelData.v); border.color: (pg.set.AA_NAV_FOCUS || 0) === modelData.v ? "#4CAF62" : "#43464D"
                             Text { x: 12; y: 12; width: parent.width - 16; elide: Text.ElideRight; color: "#F4F5F6"; font.family: "HKMC_FONT_B"; font.pixelSize: 21; text: modelData.t }
                             Text { x: 12; y: 52; width: parent.width - 16; elide: Text.ElideRight; color: "#A3A8AE"; font.family: "HKMC_FONT_R"; font.pixelSize: 14; text: modelData.d }
@@ -72,7 +77,7 @@ Item {
                 Text { x: 0; y: 110; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 16
                        text: (pg.set.AA_NAV_FOCUS || 0) === 0 ? "Factory behaviour: nothing patched."
                              : pg.nf.mode === undefined ? "Applied when the Android Auto helper loads (plug, settings or a projection restart). Experimental: not yet tried on the car."
-                             : "Active. Now guiding: " + (pg.nf.native === 1 ? "the car's navigation" : pg.nf.owner === 111 ? "Android Auto" : "nobody") + (pg.nf.phone === 1 ? " · Maps holds navigation focus" : "") + ". Experimental: not yet tried on the car." }
+                             : "Active. Now guiding: " + (pg.nf.native === 1 ? "the car's navigation" : pg.nf.owner === 111 ? "Android Auto" : (pg.nf.phone === 1 ? "the phone" : "nobody")) + (pg.nf.phone === 1 ? " · the phone holds navigation focus" : "") + ". Experimental: not yet tried on the car." }
             }
 
 
