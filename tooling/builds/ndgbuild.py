@@ -124,7 +124,7 @@ GITVER_FILE = os.path.join(T, "builds", "git-version.txt")   # export-subst (.gi
 def git_version():
     """Release string: the newest v* tag + commits since + short hash, -dirty when tooling/ has uncommitted changes.
     e.g. v2026.12.18 (tagged) / v2026.12.18-3-gabc1234 / v2026.12.18-3-gabc1234-dirty. No tag yet: g<hash>.
-    Outside a checkout (`git archive`, e.g. the ndgsolas builder) git-version.txt carries the same string; else ""."""
+    Outside a checkout (`git archive`, e.g. a CI or container builder) git-version.txt carries the same string; else ""."""
     top = os.path.dirname(T)
     def g(*a):
         try:

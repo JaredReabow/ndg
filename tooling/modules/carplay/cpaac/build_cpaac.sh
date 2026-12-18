@@ -20,7 +20,7 @@ OPUS_SHA=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
 # the RAM copy of the genuine framework (worker.sh stages it there; /run is an exec-capable tmpfs on the car)
 FW_REAL=/run/.ndg_cp_fw/libCarPlayAppFramework.real.so
 mkdir -p "$(dirname "$OUT")"
-# under the repo, not /tmp: in the ndgsolas builder docker runs on the host daemon, which sees the repo path only
+# under the repo, not /tmp: in a containerised builder docker runs on the host daemon, which sees the repo path only
 mkdir -p "$ROOT/tooling/builds/out"; W=$(mktemp -d "$ROOT/tooling/builds/out/cpaac.XXXXXX")
 trap 'rm -rf "$W"' EXIT INT TERM
 
