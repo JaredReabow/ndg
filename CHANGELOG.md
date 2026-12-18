@@ -7,7 +7,39 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 
 ## Unreleased (since v2026.12.12)
 
-### New
+### Highlights
+
+**Cluster directions: much better**
+
+- Inster: the first versions were janky; now steadier, with lanes, the arrival icon and upcoming stops
+- The car's own navigation no longer draws over Android Auto's directions (`navi_mute`, **Oldcustard**)
+- 3D-High (IONIQ 5/6, EV6): frames matched to the IONIQ 6's own navigation (**Oldcustard**); EV6 confirmed (**ultragain**)
+
+**Better**
+
+- Wireless Android Auto starts faster; Maps navigation and EV range are ready on the first connection
+- Preconditioning started by Maps now shows on the Preconditioning page and can be stopped there for the route
+- usb2root: one session per plug, re-runs no longer stack or restart it (**ultragain**, **beckershoff**)
+- Settings apply in about a second (was up to 25 s)
+- Logs are safer to share: MACs, phone/network names, serials, VIN frames and street names are scrubbed as they're written
+- Battery page: regen shown in its own colour on the power chart
+- N Sound: punch, quieter cruising, I5 turbo; follows gear and power on E-GMP (**beckershoff**)
+
+**More cars**
+
+- Kia Ceed SW (**gschuurman**) · IONIQ 6 on fw 260319 (**Oldcustard**) · Ioniq 5 AU on 240710 (**cheesedasher**, **Sobuno**) · EV6 battery and preconditioning decodes (**ultragain**)
+
+**Also**
+
+- Groundwork for CarPlay alongside Android Auto (untested; hidden unless Untested features is on). Thanks to addioCable / LocalPaperAI and LIVI
+- Developer tools: Wi-Fi switching, nav message dump (**Oldcustard**)
+- The hub's Info page shows the build version
+
+Big thanks to **Oldcustard** for the IONIQ 6 work, the biggest outside contribution so far. Still RAM-only: unplug the stick and the car is back to factory.
+
+### Details
+
+#### New
 
 - **Wireless CarPlay** (off by default, untested on a car): the `iap2bt` bridge is built from addioCable's iap2-bridge
   on LIVI. It shares the Android Auto hotspot and Bluetooth bridge, so both can be enabled and the phone that connects
@@ -48,7 +80,7 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 - **Licences** on every stick (`LICENSES/`), with credits and contributors in the README.
 - **Versions**: builds carry a git release string (tag, commits since, hash, `-dirty`) and their build time.
 
-### Changed
+#### Changed
 
 - Hub reorganised: Projection settings (navigation priority, SSH), Battery page power moved to NDG Settings, and the
   untested features flag (`untested` in MODULES.conf).
@@ -57,7 +89,7 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 - Every shipped binary builds from source again. CANService, the CAN decoder, the EV model, N Sound, the Android Auto
   helpers and the vbtd bridge were recovered from binaries after a data loss.
 
-### Fixed
+#### Fixed
 
 - Settings toggles took 9–25 s to apply, and a switch could flip back meanwhile. They now apply in about a second.
 - HU CAN-TX and audio taps lagged up to about 35 s (a byte-at-a-time read loop).
@@ -69,7 +101,7 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 - Android Auto and CarPlay no longer fight over the Bluetooth bridge. CarPlay keeps its logs when the car is switched
   off.
 
-### Thanks
+#### Thanks
 
 Oldcustard (IONIQ 6 / fw 260319: 3D-High cluster frames, lanes, TBT cards, `navi_mute`, the shim gate, the hotspot and
 DHCP guards, the Wi-Fi switch and DLT dump), beckershoff (plug-lock race fix, Android Auto wireless hardening, IONIQ 5 3D-High CAN, E-GMP N Sound, classic cluster
