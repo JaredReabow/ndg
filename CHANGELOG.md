@@ -34,7 +34,7 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 **More cars:** Kia Ceed SW (**gschuurman**), IONIQ 6 on 260319 (**Oldcustard**), Ioniq 5 AU on 240710
 (**cheesedasher**), EV6 decodes (**ultragain**)
 
-**Also:** CarPlay groundwork (untested, hidden) · developer tools: Wi-Fi switching, nav message dump (**Oldcustard**)
+**Also:** CarPlay groundwork on **LocalPaperAI**'s addioCable bridge (untested, hidden) · developer tools: Wi-Fi switching, nav message dump (**Oldcustard**)
 
 Big thanks to **Oldcustard**, the biggest outside contribution so far. Still RAM-only: unplug the stick and the car is
 back to factory.
