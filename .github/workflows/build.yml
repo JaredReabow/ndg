@@ -4,7 +4,7 @@
 # (The CANService / N Sound host tests replay a real CAN capture from the car, which is not published: run them locally.)
 name: build
 on:
-  push: { branches: [main], tags: ["v*"] }
+  push: { branches: [main, develop], tags: ["v*"] }
   pull_request:
 permissions: { contents: write }
 jobs:
