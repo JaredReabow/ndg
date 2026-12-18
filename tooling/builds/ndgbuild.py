@@ -117,6 +117,37 @@ def strip_modules(text, keep, fname):
     return "\n".join(out)
 
 
+
+GITVER_FILE = os.path.join(T, "builds", "git-version.txt")   # export-subst (.gitattributes): `git archive` fills it in
+
+
+def git_version():
+    """Release string: the newest v* tag + commits since + short hash, -dirty when tooling/ has uncommitted changes.
+    e.g. v2026.12.18 (tagged) / v2026.12.18-3-gabc1234 / v2026.12.18-3-gabc1234-dirty. No tag yet: g<hash>.
+    Outside a checkout (`git archive`, e.g. the ndgsolas builder) git-version.txt carries the same string; else ""."""
+    top = os.path.dirname(T)
+    def g(*a):
+        try:
+            r = subprocess.run(["git", "-C", top] + list(a), capture_output=True, text=True, timeout=20)
+            return r.stdout.strip() if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+    if g("rev-parse", "--is-inside-work-tree") == "true" and os.path.isdir(os.path.join(top, ".git")):
+        d = g("describe", "--tags", "--match", "v[0-9]*", "--abbrev=7") or ("g" + g("rev-parse", "--short=7", "HEAD"))
+        if d == "g":
+            return ""
+        if g("status", "--porcelain", "--untracked-files=normal", "--", "tooling"):
+            d += "-dirty"
+        return d
+    try:
+        v = open(GITVER_FILE).read().split()
+    except OSError:
+        return ""
+    if not v or "$Format" in v[0]:
+        return os.environ.get("NDG_GIT_VERSION", "")
+    return v[0] if v[0] else ("g" + v[1] if len(v) > 1 else "")
+
+
 def md5(b):
     return hashlib.md5(b).hexdigest()
 
@@ -259,11 +290,13 @@ def assemble(bid, dest, quiet=False):
                 os.chmod(out, 0o755)
             written[os.path.relpath(out, dest)] = md5(data)
     # ---- 3. generated files ----
-    ver = time.strftime("%Y%m%d-%H%M")
+    built = time.strftime("%Y%m%d-%H%M")
+    gv = git_version()
+    ver = gv or built          # the release string: tag / commits / hash / -dirty (date only when git can't tell)
     feats = " ".join(inc)
     gen = {}
     gen["ndg-build.conf"] = ("# written by tooling/builds/ndgbuild.py - which build this stick carries (payload.sh parses it, never executes it)\n"
-                             "NDG_BUILD=%s\nNDG_NAME=%s\nNDG_VER=%s\nNDG_DEBUG=%s\nNDG_FEATURES=%s\nNDG_DEBUG_MODULES=%s\nNDG_UNTESTED_MODULES=%s\n" % (bid, bc["name"], ver, bc.get("debug_labels", "0"), feats,
+                             "NDG_BUILD=%s\nNDG_NAME=%s\nNDG_VER=%s\nNDG_BUILT=%s\nNDG_DEBUG=%s\nNDG_FEATURES=%s\nNDG_DEBUG_MODULES=%s\nNDG_UNTESTED_MODULES=%s\n" % (bid, bc["name"], ver, built, bc.get("debug_labels", "0"), feats,
                              " ".join(m["name"] for m in mods if m["name"] in incs and m["debug"]),
                              " ".join(m["name"] for m in mods if m["name"] in incs and m["untested"])))
     sl = ["# NDG settings (on the USB stick; read at every plug; the hub edits them). Effects are RAM-only.",
@@ -402,7 +435,7 @@ def assemble(bid, dest, quiet=False):
     nsh = sum(1 for r in written if r.startswith("modules/") and r.endswith(".sh"))
     nq = sum(1 for r in written if r.endswith(".qml"))
     nb = sum(1 for r in written if r.startswith("bin/"))
-    say("  build=%s name=%r ver=%s debug_labels=%s" % (bid, bc["name"], ver, bc.get("debug_labels", "0")))
+    say("  build=%s name=%r ver=%s built=%s debug_labels=%s" % (bid, bc["name"], ver, built, bc.get("debug_labels", "0")))
     say("  modules: " + feats)
     say("  files: %d scripts, %d QML, %d binaries, %d total; scanned for %d trace strings of %d excluded modules + %d private strings"
         % (nsh, nq, nb, len(written), len(forb), len(excl), len(privt)))

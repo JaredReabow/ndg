@@ -79,6 +79,12 @@ Notes on the table:
   EMPTY FAT32 stick and has a `README.txt` at its root covering what it is, prerequisites, what runs at plug and how to
   remove it. Neither ever contains `ndg-private.conf`.
 - **Put the build on the stick:** `./tooling/deploy-to-stick.sh`.
+- **Versions and releases:** `<ver>` (NDG_VER, shown on the hub's Info page and in session.log) is
+  `git describe` of the checkout: the newest `v*` tag, commits since it and the short hash, plus `-dirty` when
+  `tooling/` has uncommitted changes (`v2026.12.18`, `v2026.12.18-3-gabc1234`, `v2026.12.18-3-gabc1234-dirty`).
+  `NDG_BUILT` holds the assembly time. A build from `git archive` (the ndgsolas builder) gets the same string through
+  `git-version.txt` (export-subst). **To release:** add a dated section to `CHANGELOG.md`, commit, then
+  `git tag -a vYYYY.MM.DD -m "NDG vYYYY.MM.DD"` (a second release that day: `vYYYY.MM.DD.2`) and push the tag.
 - **Two builds on one stick, switchable** (only if builds.conf has a second build `release`): `ACTIVE=release ./tooling/deploy-to-stick.sh --both` = the default build in the root, release in
   `NDG-release/`. `<stick>/ndg-switch.conf` (`BUILD=<id>`) picks the one `payload.sh` hands over to at plug; the hub's
   NDG Settings › Build card (tap `core/switch-build.sh`) flips it for the next plug. Each build has its own settings, logs/ and recordings/.
