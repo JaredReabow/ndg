@@ -94,6 +94,8 @@ parked + short-drive CAN recording (both buses) and look for 10-50 Hz frames car
 
 - Issue #3 (Ioniq 5 AU, 240710): EV model end-to-end confirmed; 240710 already a "try" tier in _support.sh.
 - cheesedasher 6436c98: 240710 provisional can-rx overrides.
+- ultragain (#4, EV6 under usb2root): startup-confirm misses its bind when usb2root starts NDG at ~45 s (notice already
+  compiled); ndg_inject S7 waits on vbtd-51's main thread stuck in futex (rc 9): scan worker threads instead.
 
 - Oldcustard / gschuurman resident (persistent) install: opt-in, untested-flagged; combine gschuurman's installer UI with
   Oldcustard's guards (fw pin, crash-loop, disabled file, stick wins); never CAN TX without a stick.
