@@ -26,4 +26,13 @@ if [ -n "$op" ]; then
   fi
   echo "previous instance gone - starting"
 fi
+# >>> mod:ssh
+# WIFI_DUAL=1 (+ DEBUG_TOOLS=1; off by default): keep the home network on a second interface (wlan1) next to the hotspot,
+# so SSH over home Wi-Fi works while Android Auto runs (Oldcustard 5f1edfd / e541f6a). The supervisor waits for the
+# hotspot and exits with it. Off by default: on a drive the client's channel switches dropped Android Auto.
+if [ "$(sed -n 's/^WIFI_DUAL=\([0-9]*\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1)" = 1 ] && \
+   [ "$(sed -n 's/^DEBUG_TOOLS=\([0-9]*\).*/\1/p' /tmp/.ndg_settings.conf 2>/dev/null | head -n 1)" = 1 ] && [ -f "$D/../ssh/_wifi_dual.sh" ]; then
+  ( sh "$D/../ssh/_wifi_dual.sh" watch ) </dev/null >/dev/null 2>&1 &
+fi
+# <<< mod:ssh
 exec env NDG_AA_MODE=full sh "$D/wireless.sh" "$@"

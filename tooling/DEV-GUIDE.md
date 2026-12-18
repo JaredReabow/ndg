@@ -82,7 +82,7 @@ needed** — a plain `Item` is the contract). Recipe (`power-widget/widget.sh` +
   ("free(): invalid pointer", found in the VM on the car's busybox 1.23.2): inline programs only. `check_awk.py` flags both.
 
 ## 6. The payload framework
-- `payload.sh` — one-shot session run on each plug: WiFi, dev shell (SSH), read-only recon sections, then the
+- `payload.sh` — one-shot session run on each plug: WiFi + dev shell (SSH; `modules/ssh/_home_wifi.sh`, sourced), read-only recon sections, then the
   menu bootstrap. Flags at top: `MENU_TRY=1` (bind menu+daemon), `PROJECTION_TRY=0`.
 - `payloads/*.sh` — menu-runnable modules; `payloads/_common.sh` is the shared header (sets `$OUT`/`$L` on the
   USB, the `sec/run/T` helpers with the busybox-safe watchdog, and the session-bus address via
