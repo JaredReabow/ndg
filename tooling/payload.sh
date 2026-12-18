@@ -203,6 +203,18 @@ BIN="$CODE/bin"; [ -d "$BIN" ] || BIN="$CODE"
 if [ "$SUBRUN" != 1 ] && [ "${NDG_RT:-0}" != 1 ] && [ "$(setv STARTUP_CONFIRM)" != 0 ]; then
   NDG_LOG="$L" sh "$CODE/modules/startup-confirm/arm.sh" </dev/null; stamp "startup notice auto-press armed"
 fi
+# >>> mod:android-auto
+# addioCable (LocalPaperAI's wireless CarPlay, a PERSISTENT install) shares wlan0, /run/iap2bt, the iap2bt name and the
+# CarPlay library with our wireless projection: log it, and when our projection starts at plug, stop it for this boot
+# with its own "off" BEFORE the CarPlay premount and our hotspot (android-auto/_addio.sh; nothing deleted).
+if [ "$SUBRUN" != 1 ] && [ "${NDG_RT:-0}" != 1 ] && [ -f "$CODE/modules/android-auto/_addio.sh" ]; then
+  ( . "$CODE/modules/android-auto/_addio.sh"
+    addio_check
+    if addio_installed && { [ "$(setv AA_WIRELESS_AUTO)" = 1 ] || [ "$(setv CP_WIRELESS_AUTO)" = 1 ]; }; then
+      addio_off_before_ndg; fi ) </dev/null
+  stamp "addioCable check done"
+fi
+# <<< mod:android-auto
 # >>> mod:carplay
 # CarPlay media audio shim BEFORE AppProjection first starts (~8-13 s): it then loads with the shim and needs no restart
 # (otherwise the CarPlay worker restarts it once, before wireless AA loads its helper). Only when CarPlay starts at plug.

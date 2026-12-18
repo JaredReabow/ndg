@@ -222,6 +222,10 @@ can still get in its way, or NDG in its way:
 - **Wireless CarPlay / wireless Android Auto mods** (patched `vbtd`, `iap2bt`, a hotspot or `:5288` listener of their
   own): NDG's Android Auto hooks check the exact bytes of the vendor binaries and refuse on a patched one, and two
   hotspots / AA receivers on `wlan0` will fight. Use one or the other.
+  - **addioCable** (LocalPaperAI's wireless CarPlay) is detected. When NDG's wireless Android Auto or CarPlay starts, NDG
+    stops it for that boot with addioCable's own `off` (nothing deleted; it is back after a reboot). Projection settings
+    shows it and offers **Remove**, which runs addioCable's own uninstall after a second tap (permanent; reinstall with
+    addioCable's stick installer).
 - **Replaced home-screen or Settings QML** (other UI tweaks written to `/app`): NDG injects its tile into the file the car
   runs; if that file's structure changed, the tile is skipped (`session.log` says so).
 - **Wi-Fi / SSH packages** (SCOURGE's, Fidel10-style installers): both sides take over `wlan0` and `wpa_supplicant`. Keep

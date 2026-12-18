@@ -16,6 +16,8 @@ Item {
     property string pending: ""
     property bool noWifi: !!(hub && hub.sup && hub.sup.wifi === 0)
     property bool dev: !!(hub && hub.debug)          // developer tools on = show the low-level card
+    property var addio: ({})             // /tmp/.ndg_addio.json (android-auto/_addio.sh): addioCable installed / running / ...
+    property bool addioArm: false        // Remove pressed once: the second press within 6 s runs it
 
     function readFile(path, cb) {
         var x = new XMLHttpRequest()
@@ -33,7 +35,9 @@ Item {
         })
         readFile("/tmp/.ndg_aa_ssid", function(t) { var v = t.replace(/[^A-Za-z0-9._-]/g, ""); if (v !== "") pg.ssid = v })
         readFile("/tmp/.ndg_navfocus.json", function(t) { try { pg.nf = t ? JSON.parse(t) : ({}) } catch (e) { pg.nf = ({}) } })
+        readFile("/tmp/.ndg_addio.json", function(t) { try { pg.addio = t ? JSON.parse(t) : ({}) } catch (e) { pg.addio = ({}) } })
     }
+    Timer { id: addioT; interval: 6000; onTriggered: pg.addioArm = false }
     Timer { interval: 2000; running: pg.visible; repeat: true; triggeredOnStart: true; onTriggered: pg.refresh() }
     Timer { id: pendT; interval: 4000; onTriggered: pg.pending = "" }
     function pick(key, value) {
@@ -90,6 +94,28 @@ Item {
                 NdgToggle { visible: !pg.noWifi; x: parent.width - 86; y: 142; on: pg.set.AA_AP_HIDDEN === 1; onToggled: pg.pick("AA_AP_HIDDEN", on ? 0 : 1) }
                 Text { visible: !pg.noWifi; x: 0; y: 192; width: parent.width - 20; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 16
                        text: "Visible is recommended. Hiding the name is untested: the phone must then actively probe for the hotspot. While a wireless projection owns the hotspot, the head unit's normal Wi-Fi connection is off." }
+            }
+
+            // ---- addioCable (LocalPaperAI's wireless CarPlay, a persistent install) found on the car ----
+            NdgCard {
+                visible: pg.addio.installed === 1 || pg.addio.removed === 1
+                width: parent.width; height: 180
+                title: "addioCable found"; note: "another wireless CarPlay mod · installed permanently on this car"
+                help: "addioCable (LocalPaperAI) installs itself permanently: a boot service and files on the car. It uses the same Wi-Fi radio, run folder and CarPlay library as NDG's wireless Android Auto and CarPlay, so the two get in each other's way. When NDG's wireless projection starts, NDG stops addioCable for this boot with addioCable's own off command: nothing is deleted and it is back after a reboot. Remove runs addioCable's own uninstall, which is permanent; to put it back, use addioCable's own stick installer."
+                Text { x: 0; y: 4; width: parent.width - 20; wrapMode: Text.WordWrap; color: "#E6E8EA"; font.family: "HKMC_FONT_R"; font.pixelSize: 19
+                       text: pg.addio.removed === 1 && pg.addio.installed !== 1 ? "Removed. To put it back, use addioCable's own stick installer."
+                             : pg.addio.running === 1 ? "Running now. NDG's wireless Android Auto or CarPlay stops it for this boot when it starts (nothing deleted)."
+                             : pg.addio.stopped === 1 ? "Stopped by NDG for this boot. It starts again after a reboot."
+                             : "Installed, not running now." }
+                Text { x: 0; y: 58; width: parent.width - 330; wrapMode: Text.WordWrap; color: "#8A8F96"; font.family: "HKMC_FONT_R"; font.pixelSize: 16
+                       text: "Remove runs addioCable's own uninstall: its boot service, files and logs on the car go, permanently. NDG's wireless projection restarts afterwards if it was on." }
+                Rectangle { visible: pg.addio.installed === 1; x: parent.width - 310; y: 52; width: 300; height: 56; radius: 28
+                    color: pg.addioArm ? (rmMa.pressed ? "#7A2A26" : "#5A2420") : (rmMa.pressed ? "#3A2626" : "#2B2222"); border.color: "#B0503F"
+                    Text { anchors.centerIn: parent; color: "#F4F5F6"; font.family: "HKMC_FONT_R"; font.pixelSize: 18
+                           text: pg.addioArm ? "Tap again: remove permanently" : "Remove addioCable…" }
+                    MouseArea { id: rmMa; anchors.fill: parent
+                        onClicked: { if (!pg.addioArm) { pg.addioArm = true; addioT.restart(); return }
+                                     pg.addioArm = false; if (pg.hub) pg.hub.tap("android-auto.addio-remove") } } }
             }
 
             // ---- SSH on the hotspot: developer tools, always last ----

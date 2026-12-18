@@ -26,6 +26,8 @@ if [ -n "$op" ]; then
   fi
   echo "previous instance gone - starting"
 fi
+# addioCable (persistent wireless CarPlay) running: its own "off" first, once per boot, before our hotspot (_addio.sh)
+[ -f "$D/_addio.sh" ] && { . "$D/_addio.sh"; addio_off_before_ndg; }
 # >>> mod:ssh
 # WIFI_DUAL=1 (+ DEBUG_TOOLS=1; off by default): keep the home network on a second interface (wlan1) next to the hotspot,
 # so SSH over home Wi-Fi works while Android Auto runs (Oldcustard 5f1edfd / e541f6a). The supervisor waits for the
