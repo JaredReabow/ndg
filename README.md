@@ -92,7 +92,7 @@ The Maps EV model sends the battery size read from the car's own battery-managem
 | Feature | What it does | Status on the Inster | Developer tool | Inster | Kona / Niro / Soul / Ioniq Electric (NEW GUI) | Ioniq 5 / Ioniq 6 / EV6 (ECO 3.0) | On an untested car |
 |---|---|---|:-:|:-:|:-:|:-:|---|
 | `core` | start-up script, settings, tap runner, reload / revert tools | ✅ works on the car |  | ✅ tested | 🟢 expected | 🟢 expected | start-up script, settings and tap runner: plain shell, nothing car-specific |
-| `startup-confirm` | presses the start-up safety notice's Confirm as soon as the car enables it | ✅ works on the car with the USB start (too late under usb2root) |  | ✅ tested | 🟢 expected | 🟢 expected | the notice screen exists in every GUI tree; if the bind is late, the notice simply stays until you press it |
+| `startup-confirm` | presses the start-up safety notice's Confirm as soon as the car enables it | 🧪 experimental: presses it on the Inster with the USB start; too late under usb2root |  | ✅ tested | 🟢 expected | 🟢 expected | the notice screen exists in every GUI tree; if the bind is late, the notice simply stays until you press it |
 | `hub` | NDG tile in Settings + the hub (Tweaks, Tools, Info) | ✅ works on the car |  | ✅ tested | 🟢 expected | 🟢 expected | the Settings tile is injected into the GUI tree the car runs, at every plug; on ECO 3.0 (E-GMP) the tile goes into the ECO 3.0 Settings grid (reported working on an EV6, ultragain): no tile = nothing changed |
 | `can-rx` | receive-only CAN decoder for the dash pages (Inster decodes) | ✅ drive-confirmed |  | ✅ tested | 🟢 expected | 🟢 expected | receive-only; it detects the CAN family (2D / 3D-Low / 3D-High) itself |
 | `dash` | dash pages: Battery, Speed, ADAS, Climate (Inster decodes; on other cars shown behind an "untested" warning) | ✅ drive-confirmed (Battery, Speed, Climate); ADAS partly decoded |  | ✅ tested | 🟡 untested (opt-in) | 🟡 untested (opt-in) | decoded with the vendor's own decoders for the car's CAN family (2D, 3D-Low, 3D-High); only the Inster's are confirmed on a car, so values may be blank or wrong (display only, nothing is sent). No charge-curve reference for other cars |
@@ -112,7 +112,7 @@ The Maps EV model sends the battery size read from the car's own battery-managem
 | `pcap` | Wi-Fi packet capture to the stick (with ssh) | ✅ works on the car | 🔧 Debug | ✅ tested | 🟢 expected | 🟢 expected | tcpdump on the Wi-Fi link |
 | `user-scripts` | Payloads page: the user's own scripts from payloads/ on the stick, run on demand | ✅ works |  | ✅ tested | ✅ tested | ✅ tested | your own scripts: whatever they do |
 | `devdocs` | developer docs on the stick | – | 🔧 Debug | ✅ tested | ✅ tested | ✅ tested | documentation only |
-| `profile` | Vehicle-settings profile, applied on command (Profile page › Apply now; never automatically): Driver Attention Warning, Speed-limit warning, each Leave/Off/On. Shown only with Untested features on | 🧪 untested; the static RE layout for Driver Attention Warning is contradicted by a capture | 🧪 Untested | ✅ tested | ✅ tested | ✅ tested | reads the DAW setting off the bus (receive-only) + saves your profile. Turning DAW / speed-limit warning OFF needs a vendor USM write (new IDs 0x065/0x06B) that is GATED OFF pending maintainer approval + a vendor-toggle capture: the page saves the choice and logs what it would send, but nothing is sent to the vehicle on any car yet |
+| `profile` | Vehicle-settings profile, applied on command (Profile page › Apply now; never automatically): Driver Attention Warning, Speed-limit warning, each Leave/Off/On. Shown only with Untested features on | 🧪 exploratory, not tried on any car; the static RE layout for Driver Attention Warning is contradicted by a capture | 🧪 Untested | 🟡 untested (opt-in) | 🟡 untested (opt-in) | 🟡 untested (opt-in) | exploratory, not tried on any car: reads the DAW setting off the bus (receive-only) + saves your profile. Turning DAW / speed-limit warning OFF needs a vendor USM write (new IDs 0x065/0x06B) that is GATED OFF pending maintainer approval + a vendor-toggle capture: the page saves the choice and logs what it would send, but nothing is sent to the vehicle on any car yet |
 | `carplay` | wireless CarPlay via the factory receiver and shared projection hotspot | 🧪 untested on a car (off by default; shown only with Untested features on) | 🧪 Untested | 🟢 expected | 🟢 expected | 🟢 expected | experimental; requires Wi-Fi and the validated vbtd-51 firmware fingerprint |
 <!-- SUPPORT_TABLE:END -->
 
@@ -333,8 +333,8 @@ Thank you to everyone who tested on their own car, reported, or sent fixes. Code
 - **gschuurman** — Kia Ceed SW: detection and the `cd` build, driven.
 - **ultragain** — Kia EV6 tests (#4): 3D-High cluster directions and preconditioning confirmed live, the EV6's
   battery / heater / coolant decodes, the usb2root re-run report.
-- **cheesedasher** and **Sobuno** — Ioniq 5 (AU) on firmware 240710 and usb2root reports (#3); the EV model confirmed
-  end to end there.
+- **cheesedasher** — Ioniq 5 (AU) on firmware 240710 and usb2root reports (#3); the EV model confirmed end to end there.
+- **Sobuno** — reported usb2root starting NDG many times per plug (on Discord), which led to the start-up lock.
 - **LocalPaperAI** — the 3D-High cluster fix (#1), and addioCable-HyundaiCarplay, which our CarPlay bridge builds on.
 
 ### Bundled third-party components

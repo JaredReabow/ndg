@@ -23,7 +23,7 @@ hub's Info page and in `session.log`: the tag, plus the commits since it and the
 - **Battery page:** the power chart shows regen in its own colour.
 - **N Sound:** punch, quieter cruising, I5 turbo; follows gear and power on E-GMP cars (**beckershoff**).
 - **More cars:** Kia Ceed SW (**gschuurman**), IONIQ 6 on firmware 260319 (**Oldcustard**), Ioniq 5 (Australia) on
-  240710 (**cheesedasher**, **Sobuno**), EV6 battery and preconditioning decodes (**ultragain**).
+  240710 (**cheesedasher**), EV6 battery and preconditioning decodes (**ultragain**).
 - **Groundwork for CarPlay alongside Android Auto** (untested; hidden unless Untested features is on). Developer
   tools: Wi-Fi switching and a nav message dump (**Oldcustard**).
 - The hub's Info page shows the build version.
@@ -104,5 +104,5 @@ the stick and the car is back to factory.
 Oldcustard (IONIQ 6 / fw 260319: 3D-High cluster frames, lanes, TBT cards, `navi_mute`, the shim gate, the hotspot and
 DHCP guards, the Wi-Fi switch and DLT dump), beckershoff (plug-lock race fix, Android Auto wireless hardening, IONIQ 5 3D-High CAN, E-GMP N Sound, classic cluster
 messages), gschuurman (Kia
-Ceed), ultragain (EV6 tests and live preconditioning findings, #4), cheesedasher and Sobuno (fw 240710 and usb2root
-reports, #3), LocalPaperAI / addioCable (the CarPlay bridge this builds on).
+Ceed), ultragain (EV6 tests and live preconditioning findings, #4), cheesedasher (fw 240710 and usb2root reports, #3), Sobuno (the usb2root
+duplicate-start report), LocalPaperAI / addioCable (the CarPlay bridge this builds on).
