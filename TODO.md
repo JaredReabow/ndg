@@ -84,6 +84,12 @@ previous prebuilt copies are in tooling/private/prebuilt/retired/next-e5db889/ i
 test_canrx.sh / test_cantx.sh: ~20 / ~53 cases need the CAN captures lost in the wipe (or still expect main's
 behaviour); re-record a capture (parked + a short drive) and rebase the tests.
 
+## E-GMP fast data
+
+N Sound / Speed page on 3D-High cars run on the slow, on-change data (cluster speed 0x1AB, drive power): the Inster's
+10 Hz can1 mirror (speed 0x4F1, pack 0x595, motor 0x524) has not been found on E-GMP. Ask an IONIQ 5/6 / EV6 owner for a
+parked + short-drive CAN recording (both buses) and look for 10-50 Hz frames carrying speed, torque / power and pedal.
+
 ## Contributors' work not yet ported
 
 - Issue #3 (Ioniq 5 AU, 240710): EV model end-to-end confirmed; 240710 already a "try" tier in _support.sh.
