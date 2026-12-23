@@ -18,6 +18,12 @@
 5. Holds the session (`PJ_HOLD`), re-arms on SPP close. Stop: hub Stop (`81`) or unplug, which tears down and
    restores normal Wi-Fi.
 
+`PJ_WAIT` controls how long S9 waits for the phone before the shared hotspot is torn down. With `PJ_WAIT` unset (or
+`0`), the wait is indefinite until the phone connects or Stop/WiFi teardown sets `STOPF`. It polls once per second for
+the first minute, then every five seconds, and explicitly stopped waits finish with teardown status `0`. A positive
+`PJ_WAIT` remains a finite override in seconds. Existing callers that explicitly pass `PJ_WAIT=86400` keep that finite
+override. Run `sh test_wireless_wait.sh` for the host test of S9 wait, Stop, finite timeout, and unchanged wired path.
+
 **Race:** AA must win wlan0. At plug, home Wi-Fi/SSH is skipped when AA auto-start is on. A second instance is
 refused (two at once crashed AA after a minute). **Persistence:** process memory + tmpfs + iptables only.
 `75-…` (ConnMan/test) and the old `aa_wireless.sh` are superseded (see `../attic`). Docs: `features/aa-wireless/`.
