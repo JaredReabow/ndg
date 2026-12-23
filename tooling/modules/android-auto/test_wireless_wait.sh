@@ -103,4 +103,22 @@ run_s9 stop abc 0 1
 grep -qx 'wait:0' "$tmp/events" ||
   { echo "invalid PJ_WAIT did not normalize to indefinite" >&2; exit 1; }
 
+# Every wireless auto-start launch defaults to indefinite but preserves an
+# explicit finite opt-in. The wired launch path must not acquire a wait value.
+tooling_dir=$(CDPATH= cd -- "$here/../.." && pwd)
+for launch in \
+  "$tooling_dir/payload.sh" \
+  "$here/_aa_rearm.sh" \
+  "$tooling_dir/modules/ssh/_wifi_mode.sh"; do
+  grep -q 'PJ_WAIT="${PJ_WAIT:-0}"' "$launch" ||
+    { echo "$launch: wireless launch does not default PJ_WAIT to 0" >&2; exit 1; }
+  ! grep -q 'PJ_WAIT=86400' "$launch" ||
+    { echo "$launch: legacy finite PJ_WAIT remains" >&2; exit 1; }
+done
+[ "$(grep -c 'PJ_WAIT="${PJ_WAIT:-0}"' "$tooling_dir/payload.sh")" -eq 2 ] ||
+  { echo "payload.sh: both wireless auto-start launches must default PJ_WAIT to 0" >&2; exit 1; }
+! grep -E 'NDG_AA_MODE=wired.*PJ_WAIT|PJ_WAIT.*NDG_AA_MODE=wired' \
+  "$tooling_dir/payload.sh" "$here/_aa_rearm.sh" >/dev/null ||
+  { echo "wired launch unexpectedly sets PJ_WAIT" >&2; exit 1; }
+
 printf 'PASS NDG S9 indefinite wait, idle backoff, clean Stop, and finite override\n'
